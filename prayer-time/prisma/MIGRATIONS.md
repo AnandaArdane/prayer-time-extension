@@ -30,6 +30,7 @@ Backup database dulu sebelum menjalankan di produksi.
 | --- | --- |
 | `0_init` | Baseline: `admin_user`, `content`, `study_session` seperti di produksi. |
 | `20261210000000_content_schedule` | M1 Waktu Tayang Konten: 11 kolom jadwal di `content`, tabel `content_image` (grup gambar). Konten lama otomatis `schedule_mode = always`, `duration_seconds = 6`, dan file lamanya (key = id konten) jadi satu baris `content_image`. |
+| `20261211000000_content_priority` | M3 Prioritas: kolom `is_priority` (boolean, default `false`) di `content`. Konten lama otomatis bukan prioritas. |
 
 ## Menambah migrasi baru
 

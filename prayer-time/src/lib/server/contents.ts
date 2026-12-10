@@ -16,7 +16,8 @@ import {
 	type PrayerTimes,
 	type ScheduleErrors,
 	type ScheduleMode,
-	type ScheduleRule
+	type ScheduleRule,
+	type TimelineInput
 } from './schedule';
 
 export const ALLOWED_TYPES = ['image/png', 'image/jpeg', 'image/jpg', 'image/webp'];
@@ -39,6 +40,7 @@ export type ContentRow = {
 	minutes_after: number;
 	duration_seconds: number;
 	auto_disabled_at: Date | null;
+	is_priority: boolean;
 	images?: ImageRow[];
 };
 
@@ -98,6 +100,7 @@ export function toDto(item: ContentRow, status?: ContentStatus) {
 		minutes_after: rule.minutes_after,
 		duration_seconds: item.duration_seconds,
 		auto_disabled_at: item.auto_disabled_at ? item.auto_disabled_at.toISOString() : null,
+		is_priority: item.is_priority ?? false,
 		...(status ? { status } : {})
 	};
 }
@@ -114,6 +117,18 @@ export function referenceTime(url: URL): Date {
 		if (!isNaN(parsed.getTime())) return parsed;
 	}
 	return new Date();
+}
+
+/** Data jadwal satu konten untuk timeline harian (lib/server/schedule.ts). */
+export function toTimelineInput(item: ContentRow): TimelineInput {
+	return {
+		id: Number(item.id),
+		title: item.title,
+		rule: toRule(item),
+		is_priority: item.is_priority ?? false,
+		duration_seconds: item.duration_seconds,
+		image_count: item.images?.length ?? 0
+	};
 }
 
 export function coordinates(url: URL): { latitude: number; longitude: number } {
@@ -134,6 +149,12 @@ export async function prayerTimesFor(
 	if (!items.some((i) => i.active && i.schedule_mode === 'prayer_relative')) return null;
 	const { latitude, longitude } = coordinates(url);
 	return getPrayerTimes(toLocalMoment(now).date, latitude, longitude);
+}
+
+/** Waktu sholat untuk satu tanggal (YYYY-MM-DD), dipakai timeline: selalu diambil karena ikut digambar. */
+export async function prayerTimesOn(date: string, url: URL): Promise<PrayerTimes | null> {
+	const { latitude, longitude } = coordinates(url);
+	return getPrayerTimes(date, latitude, longitude);
 }
 
 /**
@@ -215,7 +236,11 @@ export type MergedSchedule = ReturnType<typeof mergeSchedule>;
 /** Gabungkan field jadwal dari request dengan nilai yang sudah ada (PUT bersifat parsial). */
 export function mergeSchedule(dto: any, existing?: ContentRow) {
 	const base = existing
-		? { ...toRule(existing), duration_seconds: existing.duration_seconds }
+		? {
+				...toRule(existing),
+				duration_seconds: existing.duration_seconds,
+				is_priority: existing.is_priority ?? false
+			}
 		: {
 				active: true,
 				start_date: null as string | null,
@@ -227,7 +252,8 @@ export function mergeSchedule(dto: any, existing?: ContentRow) {
 				prayers: [] as string[],
 				minutes_before: 0,
 				minutes_after: 0,
-				duration_seconds: DURATION_DEFAULT
+				duration_seconds: DURATION_DEFAULT,
+				is_priority: false
 			};
 
 	const merged = {
@@ -253,7 +279,8 @@ export function mergeSchedule(dto: any, existing?: ContentRow) {
 		minutes_after: has(dto, 'minutes_after') ? toInt(dto.minutes_after, 0) : base.minutes_after,
 		duration_seconds: has(dto, 'duration_seconds')
 			? toInt(dto.duration_seconds, DURATION_DEFAULT)
-			: base.duration_seconds
+			: base.duration_seconds,
+		is_priority: has(dto, 'is_priority') ? dto.is_priority === true : base.is_priority
 	};
 
 	// Field yang tidak dipakai oleh mode terpilih dikosongkan supaya data bersih.
@@ -280,7 +307,8 @@ export function scheduleData(m: MergedSchedule) {
 		prayers: m.prayers,
 		minutes_before: m.minutes_before,
 		minutes_after: m.minutes_after,
-		duration_seconds: m.duration_seconds
+		duration_seconds: m.duration_seconds,
+		is_priority: m.is_priority
 	};
 }
 
@@ -290,6 +318,8 @@ export function validate(dto: any, merged: MergedSchedule, requireTitle: boolean
 		if (typeof dto.title !== 'string' || !dto.title.trim()) errors.title = 'Judul wajib diisi.';
 		else if (dto.title.length > 255) errors.title = 'Judul maksimal 255 karakter.';
 	}
+	if (has(dto, 'is_priority') && typeof dto.is_priority !== 'boolean')
+		errors.is_priority = 'Prioritas harus true atau false.';
 	Object.assign(errors, validateSchedule(merged));
 	if (
 		!errors.end_date &&

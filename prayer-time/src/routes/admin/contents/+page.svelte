@@ -1,5 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import { page } from '$app/state';
+	import { goto } from '$app/navigation';
 	import { getCookie } from '$lib/utils';
 	import ContentForm from '$lib/components/admin/ContentForm.svelte';
 	import ConfirmDialog from '$lib/components/admin/ConfirmDialog.svelte';
@@ -8,21 +10,12 @@
 	import {
 		STATUS_META,
 		SUMMARY_TILES,
+		TILES,
 		cardSchedule,
 		type Content,
 		type ContentStatus,
 		type SummaryFilter
 	} from '$lib/contentSchedule';
-
-	// Warna latar gambar saat gambar belum termuat (palet prototipe).
-	const TILES = [
-		['#ded9d1', '#4a4643'],
-		['#e2dbd1', '#5e564d'],
-		['#c4b9af', '#3a3533'],
-		['#797166', '#f7f6f3'],
-		['#4a4643', '#ded9d1'],
-		['#d1c7bd', '#4a433d']
-	];
 
 	let contents = $state<Content[]>([]);
 	let isLoading = $state(true);
@@ -71,6 +64,7 @@
 			if (res.ok) {
 				contents = await res.json();
 				setContentStats(contents);
+				openFromQuery();
 			} else {
 				loadError = `Gagal memuat konten (${res.status}).`;
 			}
@@ -80,6 +74,15 @@
 		} finally {
 			isLoading = false;
 		}
+	}
+
+	// Tombol "Ubah jadwal" di timeline membuka /admin/contents?ubah=<id>.
+	function openFromQuery() {
+		const id = Number(page.url.searchParams.get('ubah'));
+		if (!id) return;
+		const target = contents.find((c) => c.id === id);
+		goto('/admin/contents', { replaceState: true, noScroll: true, keepFocus: true });
+		if (target) openEdit(target);
 	}
 
 	function openCreate() {

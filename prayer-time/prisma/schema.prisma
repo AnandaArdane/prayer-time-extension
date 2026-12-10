@@ -29,6 +29,7 @@ model content {
   minutes_after    Int             @default(0) @db.SmallInt
   duration_seconds Int             @default(6) @db.SmallInt
   auto_disabled_at DateTime?       @db.Timestamptz(6)
+  is_priority      Boolean         @default(false)
   images           content_image[]
 }
 

@@ -29,9 +29,10 @@
 		goto('/login');
 	}
 
-	// Menu sesuai prototipe admin (Admin.dc.html). Timeline menyusul di M3.
+	// Menu sesuai prototipe admin (Admin.dc.html) + Jadwal tayang (timeline, M3).
 	const navItems = $derived([
 		{ href: '/admin/contents', label: 'Konten slide', count: adminStats.contents },
+		{ href: '/admin/timeline', label: 'Jadwal tayang', count: null },
 		{ href: '/admin/study-sessions', label: 'Jadwal kajian', count: adminStats.upcomingSessions }
 	]);
 
