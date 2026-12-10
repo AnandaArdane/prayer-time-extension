@@ -1,291 +1,158 @@
 <script lang="ts">
-	import { fade, fly } from 'svelte/transition';
-	import { backOut } from 'svelte/easing';
 	import { goto } from '$app/navigation';
 	import { onMount } from 'svelte';
+	import { getCookie } from '$lib/utils';
 
 	let email = $state('');
 	let password = $state('');
-	let showPassword = $state(false);
 	let isLoading = $state(false);
-
 	let errorMessage = $state('');
-	let successMessage = $state('');
 
 	onMount(() => {
-		const getCookie = (name: string) => {
-			const value = `; ${document.cookie}`;
-			const parts = value.split(`; ${name}=`);
-			if (parts.length === 2) return parts.pop()?.split(';').shift();
-		};
-		if (getCookie('jwt')) {
-			goto('/admin/contents');
-		}
+		if (getCookie('jwt')) goto('/admin/contents');
 	});
 
 	async function handleSubmit(e: SubmitEvent) {
 		e.preventDefault();
-		isLoading = true;
+		if (isLoading) return;
 		errorMessage = '';
-		successMessage = '';
-
+		if (!email.trim() || !password) {
+			errorMessage = 'Isi email dan kata sandi.';
+			return;
+		}
+		isLoading = true;
 		try {
 			const response = await fetch('/api/auth/login', {
 				method: 'POST',
-				headers: {
-					'Content-Type': 'application/json'
-				},
-				body: JSON.stringify({ email, password })
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ email: email.trim(), password })
 			});
 
 			if (response.ok) {
 				const data = await response.json();
-				console.log('Login success:', data);
-
-				// Store token in cookie
 				const expires = new Date();
 				expires.setDate(expires.getDate() + 1);
 				document.cookie = `jwt=${data.token}; expires=${expires.toUTCString()}; path=/; SameSite=Strict`;
-
-				successMessage = 'Login Berhasil! Mengalihkan...';
-				setTimeout(() => {
-					goto('/admin/contents');
-				}, 1000);
-			} else {
-				const errorText = await response.text();
-				errorMessage = errorText || 'Email atau password salah';
+				await goto('/admin/contents');
+				return;
 			}
-		} catch (e) {
-			console.error('Login error:', e);
-			errorMessage = 'Gagal terhubung ke server';
-		} finally {
-			isLoading = false;
+			errorMessage =
+				response.status === 401
+					? 'Email atau kata sandi salah.'
+					: response.status === 400
+						? 'Isi email dan kata sandi.'
+						: 'Server sedang bermasalah. Coba lagi sebentar lagi.';
+		} catch (err) {
+			console.error('Login error:', err);
+			errorMessage = 'Gagal terhubung ke server.';
 		}
+		isLoading = false;
 	}
+
+	const inputClass =
+		'box-border w-full h-12 px-3.5 rounded-xl border-[1.5px] border-[#e5e2dd] bg-white text-[15px] text-[#3a3533] placeholder:text-[#757575] outline-none focus:border-[#4a4643]';
 </script>
 
 <svelte:head>
-	<title>Login</title>
+	<title>Masuk ke panel takmir</title>
 </svelte:head>
 
 <div
-	class="min-h-screen bg-gray-50 flex items-center justify-center p-4 selection:bg-theme-primary-500/20 shadow-inner"
+	class="min-h-screen leading-[normal] flex flex-wrap bg-[#f7f6f3] text-[#3a3533] font-['Plus_Jakarta_Sans',system-ui,sans-serif]"
 >
-	<!-- Subtle Background Accents -->
-	<div class="fixed inset-0 overflow-hidden pointer-events-none">
-		<div
-			class="absolute -top-[10%] -left-[10%] w-[50%] h-[50%] bg-theme-primary-100/30 blur-[100px] rounded-full"
-		></div>
-		<div
-			class="absolute -bottom-[10%] -right-[10%] w-[50%] h-[50%] bg-emerald-100/20 blur-[100px] rounded-full"
-		></div>
-	</div>
-
-	<div in:fly={{ y: 20, duration: 800, easing: backOut }} class="relative w-full max-w-md">
-		<!-- Back Button -->
-		<a
-			href="/"
-			class="absolute -top-16 left-0 flex items-center text-gray-400 hover:text-theme-primary-700 transition-colors group"
-		>
+	<section
+		class="flex-[1_1_420px] box-border p-6 sm:p-12 bg-[#4a4643] text-[#f7f6f3] flex flex-col justify-between gap-8 sm:gap-12 relative overflow-hidden"
+	>
+		<div class="flex items-center gap-3">
 			<div
-				class="w-8 h-8 rounded-full border border-gray-200 bg-white flex items-center justify-center mr-3 group-hover:border-theme-primary-500 shadow-sm transition-all group-hover:-translate-x-1"
+				class="w-11 h-11 rounded-[14px] bg-[#ded9d1] text-[#4a4643] flex items-center justify-center"
 			>
-				<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-					<path
-						stroke-linecap="round"
-						stroke-linejoin="round"
-						stroke-width="2"
-						d="M15 19l-7-7 7-7"
-					/>
-				</svg>
-			</div>
-			<span class="text-[10px] font-bold uppercase tracking-[0.2em]">Kembali Ke Utama</span>
-		</a>
-
-		<!-- Card -->
-		<div
-			class="bg-white rounded-3xl p-8 lg:p-12 shadow-[0_20px_50px_rgba(0,0,0,0.05)] border border-gray-100 overflow-hidden"
-		>
-			<!-- Logo/Header -->
-			<div class="text-center mb-12">
-				<div
-					class="inline-flex items-center justify-center w-20 h-20 rounded-2xl bg-gradient-to-tr from-theme-primary-600 to-emerald-500 shadow-lg shadow-theme-primary-500/20 mb-6"
+				<svg
+					aria-hidden="true"
+					width="22"
+					height="22"
+					viewBox="0 0 24 24"
+					fill="none"
+					stroke="currentColor"
+					stroke-width="2.2"
+					stroke-linecap="round"
+					><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg
 				>
-					<svg class="w-10 h-10 text-white" fill="currentColor" viewBox="0 0 24 24">
-						<path
-							d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z"
-						/>
-					</svg>
-				</div>
-				<h1 class="text-xs font-black text-theme-primary-700 uppercase tracking-[0.3em] mb-2">
-					Selamat Datang
-				</h1>
-				<p class="text-gray-400 text-[10px] font-bold uppercase tracking-widest">
-					Silahkan masuk ke akun Anda
-				</p>
 			</div>
-
-			<!-- Form -->
-			<form onsubmit={handleSubmit} class="space-y-6">
-				{#if errorMessage}
-					<div
-						class="p-4 bg-red-50 border border-red-100 rounded-xl text-red-600 text-[10px] font-bold uppercase tracking-wider text-center"
-					>
-						{errorMessage}
-					</div>
-				{/if}
-
-				{#if successMessage}
-					<div
-						class="p-4 bg-emerald-50 border border-emerald-100 rounded-xl text-emerald-600 text-[10px] font-bold uppercase tracking-wider text-center"
-					>
-						{successMessage}
-					</div>
-				{/if}
-
-				<div class="space-y-2">
-					<label
-						for="email"
-						class="block text-[10px] font-bold text-gray-400 uppercase tracking-widest ml-1"
-						>Email</label
-					>
-					<div class="relative group">
-						<div class="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
-							<svg
-								class="w-4 h-4 text-gray-400 group-focus-within:text-theme-primary-500 transition-colors"
-								fill="none"
-								stroke="currentColor"
-								viewBox="0 0 24 24"
-							>
-								<path
-									stroke-linecap="round"
-									stroke-linejoin="round"
-									stroke-width="2"
-									d="M16 12a4 4 0 10-8 0 4 4 0 008 0zm0 0v1.5a2.5 2.5 0 005 0V12a9 9 0 10-9 9m4.5-1.206a8.959 8.959 0 01-4.5 1.206"
-								/>
-							</svg>
-						</div>
-						<input
-							id="email"
-							type="email"
-							bind:value={email}
-							required
-							placeholder="nama@email.com"
-							class="w-full pl-11 pr-4 py-3.5 bg-gray-50 border border-gray-100 rounded-xl text-gray-700 placeholder-gray-400 focus:outline-none focus:ring-4 focus:ring-theme-primary-500/5 focus:border-theme-primary-500 transition-all text-sm"
-						/>
-					</div>
-				</div>
-
-				<div class="space-y-2">
-					<div class="flex justify-between items-center px-1">
-						<label
-							for="password"
-							class="block text-[10px] font-bold text-gray-400 uppercase tracking-widest"
-							>Password</label
-						>
-					</div>
-					<div class="relative group">
-						<div class="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
-							<svg
-								class="w-4 h-4 text-gray-400 group-focus-within:text-theme-primary-500 transition-colors"
-								fill="none"
-								stroke="currentColor"
-								viewBox="0 0 24 24"
-							>
-								<path
-									stroke-linecap="round"
-									stroke-linejoin="round"
-									stroke-width="2"
-									d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"
-								/>
-							</svg>
-						</div>
-						<input
-							id="password"
-							type={showPassword ? 'text' : 'password'}
-							bind:value={password}
-							required
-							placeholder="••••••••"
-							class="w-full pl-11 pr-11 py-3.5 bg-gray-50 border border-gray-100 rounded-xl text-gray-700 placeholder-gray-400 focus:outline-none focus:ring-4 focus:ring-theme-primary-500/5 focus:border-theme-primary-500 transition-all text-sm"
-						/>
-						<button
-							type="button"
-							onclick={() => (showPassword = !showPassword)}
-							class="absolute inset-y-0 right-0 pr-4 flex items-center text-gray-400 hover:text-theme-primary-600 transition-colors"
-						>
-							<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-								{#if showPassword}
-									<path
-										stroke-linecap="round"
-										stroke-linejoin="round"
-										stroke-width="2"
-										d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l18 18"
-									/>
-								{:else}
-									<path
-										stroke-linecap="round"
-										stroke-linejoin="round"
-										stroke-width="2"
-										d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"
-									/>
-									<path
-										stroke-linecap="round"
-										stroke-linejoin="round"
-										stroke-width="2"
-										d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"
-									/>
-								{/if}
-							</svg>
-						</button>
-					</div>
-				</div>
-
-				<button
-					type="submit"
-					disabled={isLoading}
-					class="relative w-full py-4 bg-theme-primary-700 hover:bg-theme-primary-600 text-white rounded-xl font-black uppercase tracking-[0.2em] text-[10px] shadow-lg shadow-theme-primary-500/20 transition-all active:scale-[0.98] disabled:opacity-70 disabled:cursor-not-allowed overflow-hidden mt-4"
-				>
-					{#if isLoading}
-						<div class="absolute inset-0 flex items-center justify-center">
-							<svg
-								class="animate-spin h-5 w-5 text-white"
-								xmlns="http://www.w3.org/2000/svg"
-								fill="none"
-								viewBox="0 0 24 24"
-							>
-								<circle
-									class="opacity-25"
-									cx="12"
-									cy="12"
-									r="10"
-									stroke="currentColor"
-									stroke-width="4"
-								></circle>
-								<path
-									class="opacity-75"
-									fill="currentColor"
-									d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
-								></path>
-							</svg>
-						</div>
-					{:else}
-						<span class="relative z-10">Masuk Akun</span>
-					{/if}
-				</button>
-			</form>
+			<span class="text-[18px] font-extrabold tracking-[-0.02em]">Prayer Time</span>
 		</div>
-
-		<!-- Footer Info -->
-		<div class="mt-12 text-center">
-			<p class="text-[8px] font-bold text-gray-400 uppercase tracking-[0.4em]">
-				&copy; 2026 | ALL RIGHTS RESERVED
+		<div class="flex flex-col gap-4 max-w-[420px] relative z-[1]">
+			<h1 class="m-0 text-[32px] sm:text-[44px] leading-[1.05] font-extrabold tracking-[-0.03em]">
+				Kelola layar masjid dari satu tempat.
+			</h1>
+			<p class="m-0 text-[16px] leading-[1.6] text-[#ded9d1]">
+				Atur konten slide, jadwal tayang, dan kajian yang tampil untuk jamaah.
 			</p>
 		</div>
-	</div>
-</div>
+		<div aria-hidden="true" class="absolute -right-10 -bottom-10 flex gap-4 items-end">
+			<div class="w-[72px] h-[200px] rounded-t-[36px] bg-[#5e564d]"></div>
+			<div class="w-[72px] h-[260px] rounded-t-[36px] bg-[#6d655c]"></div>
+			<div class="w-[72px] h-[180px] rounded-t-[36px] bg-[#5e564d]"></div>
+		</div>
+		<span class="text-[13px] text-[#ded9d1] relative z-[1]">Khusus pengurus masjid.</span>
+	</section>
 
-<style>
-	:global(body) {
-		background-color: #f9fafb;
-	}
-</style>
+	<section class="flex-[1_1_420px] box-border p-6 sm:p-12 flex items-center justify-center">
+		<form onsubmit={handleSubmit} novalidate class="w-full max-w-[380px] flex flex-col gap-5">
+			<div class="flex flex-col gap-1.5">
+				<h2 class="m-0 text-[28px] font-extrabold tracking-[-0.02em]">Masuk</h2>
+				<p class="m-0 text-[14px] text-[#4a4643]">Gunakan akun takmir yang terdaftar.</p>
+			</div>
+			<div class="flex flex-col gap-2">
+				<label for="email" class="text-[13px] font-bold">Email</label>
+				<input
+					id="email"
+					type="email"
+					autocomplete="username"
+					placeholder="nama@masjid.id"
+					bind:value={email}
+					class={inputClass}
+				/>
+			</div>
+			<div class="flex flex-col gap-2">
+				<label for="sandi" class="text-[13px] font-bold">Kata sandi</label>
+				<input
+					id="sandi"
+					type="password"
+					autocomplete="current-password"
+					placeholder="••••••••"
+					bind:value={password}
+					class={inputClass}
+				/>
+			</div>
+			{#if errorMessage}
+				<p
+					role="alert"
+					class="m-0 px-3.5 py-3 rounded-xl bg-[#fbebeb] text-[13px] font-bold text-[#9b2c2c]"
+				>
+					{errorMessage}
+				</p>
+			{/if}
+			<button
+				type="submit"
+				disabled={isLoading}
+				class="flex items-center justify-center gap-2 h-[50px] border-none rounded-[14px] bg-[#4a4643] text-white text-[15px] font-bold disabled:opacity-70"
+			>
+				{#if isLoading}
+					<span
+						aria-hidden="true"
+						class="w-4 h-4 border-2 border-white/40 border-t-white rounded-full animate-spin"
+					></span>
+					Memeriksa...
+				{:else}
+					Masuk ke panel
+				{/if}
+			</button>
+			<a
+				href="/"
+				class="text-[13px] font-semibold text-center text-[#4a4643] underline hover:text-[#3a3533]"
+				>Kembali ke layar jadwal</a
+			>
+		</form>
+	</section>
+</div>
