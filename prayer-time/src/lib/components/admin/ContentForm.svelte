@@ -189,13 +189,24 @@
 		`px-3 py-1.5 rounded-full text-xs font-bold border transition-all ${on ? 'bg-[#4A433D] border-[#4A433D] text-white' : 'bg-white border-gray-200 text-gray-600 hover:border-[#D1C7BD]'}`;
 </script>
 
+<svelte:window onkeydown={(e) => e.key === 'Escape' && !isSubmitting && onclose()} />
+
 <div
-	class="fixed inset-0 bg-[#2D2D2D]/60 backdrop-blur-sm z-50 flex items-center justify-center p-4"
-	transition:fade
+	class="fixed inset-0 z-50 flex justify-end"
+	role="dialog"
+	aria-modal="true"
+	aria-label={isEditing ? 'Edit konten' : 'Buat konten'}
 >
+	<button
+		type="button"
+		aria-label="Tutup panel"
+		class="absolute inset-0 bg-[#2D2D2D]/50 backdrop-blur-[2px] cursor-default"
+		onclick={onclose}
+		transition:fade={{ duration: 150 }}
+	></button>
 	<div
-		class="bg-white w-full max-w-lg rounded-[2rem] shadow-2xl overflow-hidden flex flex-col max-h-[92vh]"
-		in:fly={{ y: 20 }}
+		class="relative bg-white w-full sm:max-w-lg h-full shadow-2xl flex flex-col sm:rounded-l-[2rem]"
+		transition:fly={{ x: 480, duration: 220, opacity: 1 }}
 	>
 		<div class="flex justify-between items-center px-8 pt-7 pb-4">
 			<h2 class="text-xl font-black text-[#2D2D2D] uppercase italic tracking-tighter">
