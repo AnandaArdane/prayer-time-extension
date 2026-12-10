@@ -2,150 +2,81 @@
 	import { onMount } from 'svelte';
 	import { fade, fly } from 'svelte/transition';
 	import { getCookie } from '$lib/utils';
-
-	interface Content {
-		id: number;
-		title: string;
-		active: boolean;
-		url: string;
-	}
+		import ContentForm from '$lib/components/admin/ContentForm.svelte';
+	import {
+		STATUS_META,
+		STATUS_ORDER,
+		scheduleSummary,
+		statusNote,
+		type Content,
+		type ContentStatus
+	} from '$lib/contentSchedule';
 
 	let contents = $state<Content[]>([]);
 	let isLoading = $state(true);
+	let loadError = $state('');
 	let isModalOpen = $state(false);
+	let editingItem = $state<Content | null>(null);
 	let isDeleteModalOpen = $state(false);
 	let idToDelete = $state<number | null>(null);
-	let isEditing = $state(false);
-	let isSubmitting = $state(false);
 	let searchTerm = $state('');
+	let statusFilter = $state<ContentStatus | 'all'>('all');
 
-	// Form state
-	let currentItem = $state<Partial<Content>>({
-		id: undefined,
-		title: '',
-		active: true
-	});
-	let selectedFile = $state<File | null>(null);
-	let imagePreview = $state<string | null>(null);
+	const statusOf = (item: Content): ContentStatus =>
+		item.status ?? (item.active ? 'live' : 'inactive');
+
+	const counts = $derived(
+		STATUS_ORDER.reduce(
+			(acc, st) => ({ ...acc, [st]: contents.filter((c) => statusOf(c) === st).length }),
+			{} as Record<ContentStatus, number>
+		)
+	);
 
 	const filteredContents = $derived(
-		contents.filter((item) => item.title.toLowerCase().includes(searchTerm.toLowerCase()))
+		contents.filter(
+			(item) =>
+				item.title.toLowerCase().includes(searchTerm.toLowerCase()) &&
+				(statusFilter === 'all' || statusOf(item) === statusFilter)
+		)
 	);
 
 	async function fetchContents() {
-		isLoading = true;
+		isLoading = contents.length === 0;
+		loadError = '';
 		try {
 			const res = await fetch('/api/contents');
 			if (res.ok) {
 				contents = await res.json();
+			} else {
+				loadError = `Gagal memuat konten (${res.status}).`;
 			}
 		} catch (e) {
 			console.error('Failed to fetch contents', e);
+			loadError = 'Gagal terhubung ke server.';
 		} finally {
 			isLoading = false;
 		}
 	}
 
 	function openAddModal() {
-		isEditing = false;
-		currentItem = { title: '', active: true };
-		selectedFile = null;
-		imagePreview = null;
+		editingItem = null;
 		isModalOpen = true;
 	}
 
 	function openEditModal(item: Content) {
-		isEditing = true;
-		currentItem = { ...item };
-		selectedFile = null;
-		imagePreview = item.url;
+		editingItem = item;
 		isModalOpen = true;
 	}
 
-	function handleFileChange(e: Event) {
-		const target = e.target as HTMLInputElement;
-		if (target.files && target.files.length > 0) {
-			selectedFile = target.files[0];
-			const reader = new FileReader();
-			reader.onloadend = () => {
-				imagePreview = reader.result as string;
-			};
-			reader.readAsDataURL(selectedFile);
-		}
-	}
-
-	async function handleSave() {
-		if (!currentItem.title?.trim()) return;
-		isSubmitting = true;
-
-		const formData = new FormData();
-		formData.append(
-			'contentRequestDto',
-			new Blob(
-				[
-					JSON.stringify({
-						title: currentItem.title,
-						active: currentItem.active
-					})
-				],
-				{ type: 'application/json' }
-			)
-		);
-
-		if (selectedFile) {
-			formData.append('file', selectedFile);
-		} else if (!isEditing) {
-			alert('Pilih gambar untuk konten baru');
-			isSubmitting = false;
-			return;
-		}
-
-		const url = isEditing
-			? `/api/contents/${currentItem.id}`
-			: '/api/contents';
-
-		const method = isEditing ? 'PUT' : 'POST';
-
-		try {
-			const res = await fetch(url, {
-				method,
-				headers: {
-					Authorization: `Bearer ${getCookie('jwt')}`
-				},
-				body: formData
-			});
-
-			if (res.ok) {
-				await fetchContents();
-				isModalOpen = false;
-			} else {
-				const err = await res.text();
-				alert('Gagal menyimpan: ' + err);
-			}
-		} catch (e) {
-			console.error('Submit error', e);
-			alert('Terjadi kesalahan saat menyimpan data.');
-		} finally {
-			isSubmitting = false;
-		}
+	async function handleSaved() {
+		isModalOpen = false;
+		await fetchContents();
 	}
 
 	async function toggleStatus(item: Content) {
-		const updatedItem = { ...item, active: !item.active };
-
 		const formData = new FormData();
-		formData.append(
-			'contentRequestDto',
-			new Blob(
-				[
-					JSON.stringify({
-						title: updatedItem.title,
-						active: updatedItem.active
-					})
-				],
-				{ type: 'application/json' }
-			)
-		);
+		// Hanya saklar Aktif yang berubah; jadwal tetap.
+		formData.append('contentRequestDto', JSON.stringify({ active: !item.active }));
 
 		try {
 			const res = await fetch(`/api/contents/${item.id}`, {
@@ -157,9 +88,10 @@
 			});
 
 			if (res.ok) {
-				contents = contents.map((c) => (c.id === item.id ? updatedItem : c));
+				await fetchContents();
 			} else {
-				alert('Gagal mengubah status.');
+				const body = await res.json().catch(() => null);
+				alert(body?.message || 'Gagal mengubah status.');
 			}
 		} catch (e) {
 			console.error('Toggle status error', e);
@@ -199,7 +131,12 @@
 		}
 	}
 
-	onMount(fetchContents);
+	onMount(() => {
+		fetchContents();
+		// Status bergantung pada jam; segarkan tiap menit.
+		const timer = setInterval(fetchContents, 60_000);
+		return () => clearInterval(timer);
+	});
 
 	const icons = {
 		Search: `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#9ca3af" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>`,
@@ -242,6 +179,28 @@
 	</button>
 </section>
 
+<!-- Filter status -->
+<section class="flex flex-wrap gap-2 -mt-4 mb-6" aria-label="Filter status">
+	<button
+		onclick={() => (statusFilter = 'all')}
+		class={`px-3 py-1.5 rounded-full text-xs font-bold border transition-all ${statusFilter === 'all' ? 'bg-[#4A433D] border-[#4A433D] text-white' : 'bg-white border-gray-200 text-gray-600'}`}
+	>
+		Semua ({contents.length})
+	</button>
+	{#each STATUS_ORDER as st}
+		<button
+			onclick={() => (statusFilter = st)}
+			class={`px-3 py-1.5 rounded-full text-xs font-bold border transition-all ${statusFilter === st ? 'bg-[#4A433D] border-[#4A433D] text-white' : 'bg-white border-gray-200 text-gray-600'}`}
+		>
+			{STATUS_META[st].label} ({counts[st] ?? 0})
+		</button>
+	{/each}
+</section>
+
+{#if loadError}
+	<p class="mb-4 text-sm text-red-700 bg-red-50 rounded-xl px-4 py-3">{loadError}</p>
+{/if}
+
 <!-- Content List -->
 {#if isLoading}
 	<div class="flex flex-col items-center justify-center py-20">
@@ -254,7 +213,7 @@
 	<div class="text-center py-16 bg-white/50 rounded-[2rem] border-2 border-dashed border-gray-200">
 		{@html icons.EmptyStateImage}
 		<p class="text-gray-400 font-black uppercase tracking-[0.2em] text-[10px]">
-			Belum ada konten tersedia
+			{contents.length ? 'Tidak ada konten yang cocok' : 'Belum ada konten tersedia'}
 		</p>
 	</div>
 {:else}
@@ -268,9 +227,9 @@
 				<div
 					class="w-16 h-16 md:w-20 md:h-20 bg-[#F8F9FA] rounded-xl flex flex-col items-center justify-center text-gray-300 border border-dashed border-gray-200 relative overflow-hidden shrink-0"
 				>
-					{#if item.url}
+					{#if item.images?.length || item.url}
 						<img
-							src={item.url}
+							src={item.images?.[0]?.url ?? item.url}
 							alt={item.title}
 							class="w-full h-full object-cover"
 						/>
@@ -278,6 +237,12 @@
 						{@html icons.Image}
 						<span class="text-[7px] font-black mt-1 uppercase tracking-tighter text-gray-400"
 							>IMAGE</span
+						>
+					{/if}
+					{#if (item.images?.length ?? 0) > 1}
+						<span
+							class="absolute bottom-1 right-1 bg-black/60 text-white text-[11px] font-bold rounded-md px-1.5 z-10"
+							>{item.images.length} gbr</span
 						>
 					{/if}
 					{#if !item.active}
@@ -291,10 +256,13 @@
 				<div class="flex-1 min-w-0">
 					<div class="flex items-center gap-2 mb-0.5">
 						<span
-							class={`text-[8px] font-black px-2 py-0.5 rounded-full uppercase tracking-widest ${item.active ? 'bg-green-100 text-green-600' : 'bg-red-50 text-red-400'}`}
+							class={`text-[11px] font-bold px-2 py-0.5 rounded-full ${STATUS_META[statusOf(item)].className}`}
 						>
-							{item.active ? 'AKTIF' : 'NON-AKTIF'}
+							{STATUS_META[statusOf(item)].label}
 						</span>
+						{#if statusNote(item)}
+							<span class="text-[11px] text-gray-600 font-semibold">{statusNote(item)}</span>
+						{/if}
 						<span class="text-[9px] text-gray-300 font-bold tracking-widest uppercase"
 							>ID: {item.id}</span
 						>
@@ -302,6 +270,7 @@
 					<h3 class="font-bold text-[#2D2D2D] text-lg leading-tight truncate">
 						{item.title}
 					</h3>
+					<p class="text-xs text-gray-600 mt-0.5 truncate">{scheduleSummary(item)}</p>
 				</div>
 				<div class="flex flex-col md:flex-row gap-1 md:gap-2 items-center pr-2">
 					<button
@@ -312,6 +281,7 @@
 					</button>
 					<button
 						onclick={() => toggleStatus(item)}
+						title={item.active ? 'Nonaktifkan' : 'Aktifkan'}
 						class={`p-2 rounded-lg text-gray-300 ${item.active ? 'hover:bg-red-50 hover:text-red-500' : 'hover:bg-green-50 hover:text-green-500'}`}
 					>
 						{@html item.active ? icons.XCircle : icons.CheckCircle}
@@ -328,122 +298,9 @@
 	</div>
 {/if}
 
-<!-- Modal -->
+<!-- Form konten -->
 {#if isModalOpen}
-	<div
-		class="fixed inset-0 bg-[#2D2D2D]/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 transition-all"
-		transition:fade
-	>
-		<div
-			class="bg-white w-full max-w-md rounded-[2rem] p-8 shadow-2xl overflow-hidden"
-			in:fly={{ y: 20 }}
-		>
-			<div class="flex justify-between items-center mb-6">
-				<div>
-					<h2 class="text-xl font-black text-[#2D2D2D] uppercase italic tracking-tighter">
-						{isEditing ? 'Edit Konten' : 'Buat Konten'}
-					</h2>
-				</div>
-				<button
-					onclick={() => (isModalOpen = false)}
-					class="bg-gray-50 p-1.5 rounded-full text-gray-400 hover:text-black"
-				>
-					{@html icons.XCircle}
-				</button>
-			</div>
-
-			<div class="space-y-6">
-				<!-- Image Input -->
-				<div>
-					<label
-						for="fileInput"
-						class="block text-[10px] font-black text-gray-400 uppercase tracking-widest mb-2"
-						>Banner / Gambar Konten</label
-					>
-					<div
-						role="button"
-						tabindex="0"
-						onclick={() => document.getElementById('fileInput')?.click()}
-						onkeydown={(e) => e.key === 'Enter' && document.getElementById('fileInput')?.click()}
-						class="relative group cursor-pointer"
-					>
-						{#if imagePreview}
-							<div
-								class="w-full h-48 bg-[#F8F9FA] rounded-2xl overflow-hidden border-2 border-gray-100 relative flex items-center justify-center"
-							>
-								<img src={imagePreview} class="w-full h-full object-contain" alt="Preview" />
-								<div
-									class="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-all"
-								>
-									{@html icons.Upload}
-								</div>
-							</div>
-						{:else}
-							<div
-								class="w-full h-48 bg-[#F8F9FA] rounded-2xl border-2 border-dashed border-gray-200 flex flex-col items-center justify-center text-gray-400 hover:bg-[#F1F3F4]"
-							>
-								{@html icons.UploadGray}
-								<span class="text-[9px] font-black uppercase tracking-widest text-center px-4"
-									>Klik untuk unggah</span
-								>
-							</div>
-						{/if}
-					</div>
-					<input type="file" id="fileInput" hidden accept="image/*" onchange={handleFileChange} />
-				</div>
-
-				<!-- Judul Input -->
-				<div>
-					<label
-						for="titleInput"
-						class="block text-[10px] font-black text-gray-400 uppercase tracking-widest mb-2"
-						>Judul Konten</label
-					>
-					<input
-						type="text"
-						id="titleInput"
-						class="w-full bg-[#F8F9FA] p-4 rounded-xl outline-none border-2 border-transparent focus:border-[#D1C7BD] transition-all font-bold text-base"
-						placeholder="Judul Konten"
-						bind:value={currentItem.title}
-					/>
-				</div>
-
-				<!-- Status Toggle -->
-				<div class="flex items-center justify-between bg-[#F8F9FA] p-5 rounded-2xl">
-					<div>
-						<p class="text-xs font-black text-[#2D2D2D] uppercase tracking-tight">Status Aktif</p>
-						<p class="text-[9px] text-gray-400 uppercase font-bold tracking-tighter">
-							Tampil di layar utama
-						</p>
-					</div>
-					<button
-						onclick={() => (currentItem.active = !currentItem.active)}
-						class={`w-12 h-6 rounded-full transition-all relative ${currentItem.active ? 'bg-[#D1C7BD]' : 'bg-gray-300'}`}
-					>
-						<div
-							class={`absolute top-1 w-4 h-4 bg-white rounded-full shadow-sm transition-all ${currentItem.active ? 'left-7' : 'left-1'}`}
-						></div>
-					</button>
-				</div>
-
-				<!-- Buttons -->
-				<div class="flex gap-3 pt-1">
-					<button
-						onclick={() => (isModalOpen = false)}
-						class="flex-1 p-4 rounded-xl font-black text-gray-400 hover:bg-gray-100 uppercase text-[9px] tracking-widest"
-						>Batal</button
-					>
-					<button
-						onclick={handleSave}
-						disabled={isSubmitting}
-						class="flex-1 p-4 rounded-xl font-black bg-[#D1C7BD] text-[#4A433D] hover:bg-[#C4B9AF] uppercase text-[9px] tracking-widest shadow-lg shadow-[#D1C7BD]/10 disabled:opacity-50"
-					>
-						{isSubmitting ? 'Proses...' : isEditing ? 'Update' : 'Simpan'}
-					</button>
-				</div>
-			</div>
-		</div>
-	</div>
+	<ContentForm item={editingItem} onclose={() => (isModalOpen = false)} onsaved={handleSaved} />
 {/if}
 
 <!-- Delete Confirmation Modal -->

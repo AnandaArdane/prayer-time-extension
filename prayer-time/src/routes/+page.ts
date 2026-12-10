@@ -19,7 +19,7 @@ export const load: PageLoad = async ({ url }) => {
 
     const [prayerData, slides, sidebarEvents] = await Promise.all([
         getPrayerData(lat, long, referenceDate),
-        getSlides(),
+        getSlides({ lat, long, time: referenceDate }),
         getSidebarEvents()
     ]);
 

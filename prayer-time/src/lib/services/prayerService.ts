@@ -5,6 +5,10 @@ export interface PrayerTime {
 
 export interface Slide {
     id: number;
+    /** Kunci unik per gambar (konten + gambar) */
+    key: string;
+    /** Lama tampil slide ini, dalam detik */
+    durationSeconds: number;
     title: string;
     description: string;
     category: string;
@@ -43,7 +47,18 @@ interface ContentResponseDto {
     title: string;
     active: boolean;
     url: string;
+    images?: { id: number; order_index: number; url: string }[];
+    duration_seconds?: number;
 }
+
+export interface SlideQuery {
+    lat?: number;
+    long?: number;
+    /** Waktu acuan (Time Machine). Kosong = sekarang. */
+    time?: Date;
+}
+
+const DEFAULT_SLIDE_SECONDS = 6;
 
 export const getPrayerData = async (lat?: number, long?: number, referenceDate?: Date): Promise<PrayerData> => {
     let prayerTimes: PrayerTime[] = [];
@@ -93,11 +108,13 @@ export const getPrayerData = async (lat?: number, long?: number, referenceDate?:
     };
 };
 
-export const getSlides = async (): Promise<Slide[]> => {
+export const getSlides = async (query: SlideQuery = {}): Promise<Slide[]> => {
     // Default slides (fallback)
     let slides: Slide[] = [
         {
-            id: 1,
+            id: 0,
+            key: 'fallback',
+            durationSeconds: DEFAULT_SLIDE_SECONDS,
             category: "-",
             title: "-",
             description: "Konten tidak tersedia",
@@ -107,19 +124,34 @@ export const getSlides = async (): Promise<Slide[]> => {
     ];
 
     try {
-        const contentResponse = await fetch('/api/contents/active');
+        const params = new URLSearchParams();
+        if (query.lat !== undefined && query.long !== undefined) {
+            params.set('latitude', String(query.lat));
+            params.set('longitude', String(query.long));
+        }
+        if (query.time) params.set('time', query.time.toISOString());
+        const qs = params.toString();
+        const contentResponse = await fetch(`/api/contents/active${qs ? `?${qs}` : ''}`);
         if (contentResponse.ok) {
             const contents: ContentResponseDto[] = await contentResponse.json();
-            if (contents.length > 0) {
-                slides = contents.map(content => ({
+            // Satu konten bisa berisi beberapa gambar (grup); tiap gambar jadi satu slide berurutan.
+            const fromApi = contents.flatMap((content) => {
+                const duration = content.duration_seconds ?? DEFAULT_SLIDE_SECONDS;
+                const images = content.images?.length
+                    ? [...content.images].sort((a, b) => a.order_index - b.order_index)
+                    : [{ id: 0, order_index: 0, url: content.url }];
+                return images.map((image) => ({
                     id: content.id,
+                    key: `${content.id}-${image.id}`,
+                    durationSeconds: duration,
                     title: content.title,
                     description: content.title,
                     category: "-",
-                    imageUrl: `${content.url}`,
-                    blurUrl: `${content.url}`
+                    imageUrl: image.url,
+                    blurUrl: image.url
                 }));
-            }
+            });
+            if (fromApi.length > 0) slides = fromApi;
         } else {
             console.error("Failed to fetch active contents:", contentResponse.status);
         }

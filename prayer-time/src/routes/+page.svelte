@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import type { PageData } from './$types';
-	import { type PrayerTime } from '$lib/services/prayerService';
+	import { getSlides, type PrayerTime, type Slide } from '$lib/services/prayerService';
 	import PrayerTimeComponent from '$lib/components/PrayerTime.svelte';
 	import Content from '$lib/components/Content.svelte';
 	import StudySession from '$lib/components/StudySession.svelte';
@@ -167,9 +167,30 @@
 		return () => clearInterval(clockInterval);
 	});
 
+	// Daftar slide dari konten yang sedang dijadwalkan; disegarkan tiap 60 detik
+	// supaya konten masuk/keluar jadwal tanpa reload halaman.
+	const SLIDE_REFRESH_MS = 60_000;
+	let slides = $state<Slide[]>([]);
+	$effect(() => {
+		slides = data.slides;
+	});
+
+	async function refreshSlides() {
+		const lat = $page.url.searchParams.get('lat');
+		const long = $page.url.searchParams.get('long');
+		slides = await getSlides({
+			lat: lat ? parseFloat(lat) : undefined,
+			long: long ? parseFloat(long) : undefined,
+			time: data.simulatedTime ? currentTime : undefined
+		});
+	}
+
 	onMount(() => {
 		// Fetch Location
 		fetchUserLocation();
+
+		const slideTimer = setInterval(refreshSlides, SLIDE_REFRESH_MS);
+		return () => clearInterval(slideTimer);
 	});
 </script>
 
@@ -245,7 +266,7 @@
 		<div class="flex flex-col space-y-4 flex-grow">
 			<!-- Baris Atas -->
 			<div class="grid grid-cols-1 lg:grid-cols-10 gap-6 items-stretch">
-				<Content slides={data.slides} />
+				<Content {slides} />
 				<PrayerTimeComponent
 					prayerTimes={data.prayerData.prayerTimes}
 					{currentTime}

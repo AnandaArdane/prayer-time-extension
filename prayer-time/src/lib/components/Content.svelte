@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import type { Slide } from '$lib/services/prayerService';
 
 	interface Props {
@@ -8,26 +8,65 @@
 
 	let { slides }: Props = $props();
 
+	const DEFAULT_SECONDS = 6;
+	const signature = (list: Slide[]) => list.map((s) => `${s.key}:${s.durationSeconds}`).join('|');
+
 	let sliderContainer: HTMLElement;
 	let currentSlide = $state(0);
+	// Slide yang sedang diputar. Daftar baru dari server disimpan dulu di `pending`
+	// dan baru dipakai di awal putaran berikutnya.
+	let displayed = $state<Slide[]>(untrack(() => slides));
+	let pending: Slide[] | null = null;
+
+	$effect(() => {
+		const incoming = slides;
+		untrack(() => {
+			if (signature(incoming) === signature(displayed)) {
+				pending = null;
+			} else if (displayed.length <= 1) {
+				// Tidak ada putaran yang berjalan (kosong / satu slide): langsung ganti.
+				displayed = incoming;
+				pending = null;
+				goTo(0, false);
+			} else {
+				pending = incoming;
+			}
+		});
+	});
+
+	function goTo(index: number, smooth = true) {
+		currentSlide = index;
+		sliderContainer?.scrollTo({
+			left: index * (sliderContainer?.offsetWidth ?? 0),
+			behavior: smooth ? 'smooth' : 'instant'
+		});
+	}
 
 	onMount(() => {
-		// Slider Interval
-		const sliderInterval = setInterval(() => {
-			if (!sliderContainer) return;
-			const slideCount = slides.length;
-			if (slideCount === 0) return;
+		let timer: ReturnType<typeof setTimeout>;
 
-			currentSlide = (currentSlide + 1) % slideCount;
-			sliderContainer.scrollTo({
-				left: currentSlide * sliderContainer.offsetWidth,
-				behavior: 'smooth'
-			});
-		}, 6000);
-
-		return () => {
-			clearInterval(sliderInterval);
+		const schedule = () => {
+			const seconds = displayed[currentSlide]?.durationSeconds ?? DEFAULT_SECONDS;
+			timer = setTimeout(advance, Math.max(1, seconds) * 1000);
 		};
+
+		const advance = () => {
+			let next = currentSlide + 1;
+			let swapped = false;
+			if (next >= displayed.length) {
+				next = 0;
+				if (pending) {
+					displayed = pending;
+					pending = null;
+					swapped = true;
+				}
+			}
+			if (displayed.length > 0) goTo(next, !swapped);
+			schedule();
+		};
+
+		schedule();
+		return () => clearTimeout(timer);
 	});
 
 	function handleImgError(e: Event) {
@@ -51,7 +90,7 @@
 			bind:this={sliderContainer}
 			class="slider-container flex w-full h-full overflow-x-auto snap-x snap-mandatory hide-scrollbar"
 		>
-			{#each slides as slide}
+			{#each displayed as slide (slide.key)}
 				<div
 					class="slide-item relative h-full w-full overflow-hidden flex items-center justify-center bg-gray-100"
 				>

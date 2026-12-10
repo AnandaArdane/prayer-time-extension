@@ -1,108 +1,81 @@
 import { prisma } from '$lib/server/prisma';
-import { storeFile, BUCKET_CONTENT } from '$lib/server/s3';
 import { authenticateRequest } from '$lib/server/auth';
+import { computeStatus, CONTENT_STATUSES, type ContentStatus } from '$lib/server/schedule';
+import {
+	applyImages,
+	autoDisableExpired,
+	badRequest,
+	errorResponse,
+	mergeSchedule,
+	planImages,
+	prayerTimesFor,
+	readDto,
+	referenceTime,
+	scheduleData,
+	toDto,
+	toRule,
+	uploadedImages,
+	validate,
+	withImages,
+	type ContentRow
+} from '$lib/server/contents';
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 
-const ALLOWED_TYPES = ['image/png', 'image/jpeg', 'image/jpg', 'image/webp'];
-const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB
-
-function isFileUploaded(entry: FormDataEntryValue | null): entry is File {
-	return entry instanceof File && entry.size > 0 && entry.name !== '';
-}
-
-function validateFile(file: File): string | null {
-	if (!ALLOWED_TYPES.includes(file.type)) {
-		return 'File type not allowed. Only PNG, JPEG, JPG, and WEBP are permitted.';
-	}
-	if (file.size > MAX_FILE_SIZE) {
-		return 'File size exceeds 10MB limit';
-	}
-	return null;
-}
-
-function toDto(item: { id: bigint; title: string; active: boolean }) {
-	return {
-		id: Number(item.id),
-		title: item.title,
-		active: item.active,
-		url: `/api/contents/${item.id}/file`
-	};
-}
-
-export const GET: RequestHandler = async () => {
+// GET /api/contents — daftar admin dengan status terhitung. `?status=` untuk filter.
+// Query opsional: latitude, longitude, time (sama seperti /api/contents/active).
+export const GET: RequestHandler = async ({ url }) => {
 	try {
-		const items = await prisma.content.findMany({
-			orderBy: { id: 'desc' }
-		});
-		return json(items.map(toDto));
+		const now = referenceTime(url);
+		await autoDisableExpired(now);
+		const items = (await prisma.content.findMany({
+			orderBy: { id: 'desc' },
+			include: withImages
+		})) as ContentRow[];
+		const prayerTimes = await prayerTimesFor(items, now, url);
+
+		let result = items.map((item) => toDto(item, computeStatus(toRule(item), now, prayerTimes)));
+		const filter = url.searchParams.get('status');
+		if (filter && CONTENT_STATUSES.includes(filter as ContentStatus)) {
+			result = result.filter((item) => item.status === filter);
+		}
+		return json(result);
 	} catch (err) {
-		console.error('Error fetching contents:', err);
-		return json({ message: 'Internal server error' }, { status: 500 });
+		return errorResponse(err, 'fetching contents');
 	}
 };
 
+// POST /api/contents (butuh token admin)
 export const POST: RequestHandler = async ({ request }) => {
 	try {
 		await authenticateRequest(request);
-
 		const formData = await request.formData();
-		const file = formData.get('file');
+		const dto = await readDto(formData);
+		const merged = mergeSchedule(dto);
+		const errors = validate(dto, merged, true);
 
-		if (!isFileUploaded(file)) {
-			return json({ message: 'File is required for new content' }, { status: 400 });
-		}
+		const upload = uploadedImages(formData);
+		const plan = planImages(dto, upload.files, upload.legacy, []);
+		if (upload.error || plan.error) errors.images = (upload.error || plan.error)!;
+		else if (plan.slots.length === 0) errors.images = 'Minimal satu gambar.';
+		if (Object.keys(errors).length) return badRequest(errors);
 
-		const fileError = validateFile(file);
-		if (fileError) {
-			return json({ message: fileError }, { status: 400 });
-		}
-
-		const contentRequestDtoRaw = formData.get('contentRequestDto');
-		if (!contentRequestDtoRaw) {
-			return json({ message: 'contentRequestDto is required' }, { status: 400 });
-		}
-
-		let dtoString = '';
-		if (typeof contentRequestDtoRaw === 'string') {
-			dtoString = contentRequestDtoRaw;
-		} else if (contentRequestDtoRaw && typeof contentRequestDtoRaw === 'object' && 'text' in contentRequestDtoRaw) {
-			dtoString = await (contentRequestDtoRaw as Blob).text();
-		}
-
-		let requestDto: { title?: string; active?: boolean };
-		try {
-			requestDto = JSON.parse(dtoString);
-		} catch {
-			return json({ message: 'Invalid contentRequestDto format' }, { status: 400 });
-		}
-
-		if (!requestDto.title) {
-			return json({ message: 'Title is required' }, { status: 400 });
-		}
-
-		const item = await prisma.content.create({
-			data: {
-				title: requestDto.title,
-				active: requestDto.active ?? false
-			}
+		const created = await prisma.content.create({
+			data: { title: dto.title.trim(), active: merged.active, ...scheduleData(merged) }
 		});
-
-		const buffer = Buffer.from(await file.arrayBuffer());
-		await storeFile(
-			BUCKET_CONTENT,
-			item.id.toString(),
-			buffer,
-			file.name,
-			file.type
-		);
-
-		return json(toDto(item));
-	} catch (err: any) {
-		if (err?.status) {
-			return json({ message: err.body?.message || err.message }, { status: err.status });
+		try {
+			await applyImages(created.id, plan.slots, []);
+		} catch (error) {
+			await prisma.content.delete({ where: { id: created.id } });
+			throw error;
 		}
-		console.error('Error creating content:', err);
-		return json({ message: 'Internal server error' }, { status: 500 });
+
+		const item = (await prisma.content.findUnique({
+			where: { id: created.id },
+			include: withImages
+		})) as ContentRow;
+		return json(toDto(item));
+	} catch (err) {
+		return errorResponse(err, 'creating content');
 	}
 };
