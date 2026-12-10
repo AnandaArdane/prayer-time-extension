@@ -102,3 +102,17 @@ export async function getFileStream(bucket: string, key: string) {
 	);
 	return response.Body; // This is a stream
 }
+
+export async function deleteFiles(bucket: string, keys: string[]): Promise<void> {
+	await Promise.all(keys.map((key) => deleteFile(bucket, key)));
+}
+
+export async function getFileObject(bucket: string, key: string) {
+	const response = await s3Client.send(
+		new GetObjectCommand({
+			Bucket: bucket,
+			Key: key
+		})
+	);
+	return { body: response.Body, contentType: response.ContentType };
+}

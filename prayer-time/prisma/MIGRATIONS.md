@@ -1,0 +1,37 @@
+# Migrasi database (Prisma Migrate)
+
+Skema database dikelola dengan `prisma migrate`. File migrasi ada di `prisma/migrations/`.
+
+## DB yang sudah ada (produksi)
+
+Tabel lama dibuat oleh Liquibase (backend Spring). Sebelum migrasi pertama, tandai baseline
+sebagai sudah diterapkan, **sekali saja**:
+
+```sh
+DATABASE_URL=... npm run migrate:baseline   # prisma migrate resolve --applied 0_init
+```
+
+Lalu jalankan migrasi yang belum diterapkan:
+
+```sh
+DATABASE_URL=... npm run migrate:deploy     # prisma migrate deploy
+DATABASE_URL=... npm run migrate:status     # cek status
+```
+
+Backup database dulu sebelum menjalankan di produksi.
+
+## DB baru (lokal)
+
+`npm run migrate:deploy` langsung membuat semua tabel dari nol.
+
+## Daftar migrasi
+
+| Migrasi | Isi |
+| --- | --- |
+| `0_init` | Baseline: `admin_user`, `content`, `study_session` seperti di produksi. |
+| `20261210000000_content_schedule` | M1 Waktu Tayang Konten: 11 kolom jadwal di `content`, tabel `content_image` (grup gambar). Konten lama otomatis `schedule_mode = always`, `duration_seconds = 6`, dan file lamanya (key = id konten) jadi satu baris `content_image`. |
+
+## Menambah migrasi baru
+
+Ubah `prisma/schema.prisma`, lalu `npx prisma migrate dev --name <nama>` terhadap DB lokal,
+dan commit folder migrasi yang dihasilkan.

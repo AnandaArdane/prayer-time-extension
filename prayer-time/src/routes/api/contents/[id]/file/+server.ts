@@ -1,31 +1,19 @@
 import { prisma } from '$lib/server/prisma';
-import { getFileStream, BUCKET_CONTENT } from '$lib/server/s3';
+import { imageResponse, parseId } from '$lib/server/contents';
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 
+// GET /api/contents/:id/file — gambar pertama grup (kompatibel dengan klien lama).
 export const GET: RequestHandler = async ({ params }) => {
-	let id: bigint;
+	const id = parseId(params.id);
+	if (id === null) return json({ message: 'Content not found' }, { status: 404 });
 	try {
-		id = BigInt(params.id);
-	} catch {
-		return json({ message: 'Content not found' }, { status: 404 });
-	}
-
-	try {
-		const item = await prisma.content.findUnique({ where: { id } });
-		if (!item) {
-			return json({ message: 'Content not found' }, { status: 404 });
-		}
-
-		const stream = await getFileStream(BUCKET_CONTENT, id.toString());
-		let responseStream: any = stream;
-		if (stream && typeof (stream as any).transformToWebStream === 'function') {
-			responseStream = (stream as any).transformToWebStream();
-		}
-
-		return new Response(responseStream as ReadableStream, {
-			headers: { 'Content-Type': 'image/jpeg' }
+		const image = await prisma.content_image.findFirst({
+			where: { content_id: id },
+			orderBy: [{ order_index: 'asc' }, { id: 'asc' }]
 		});
+		if (!image) return json({ message: 'File not found' }, { status: 404 });
+		return await imageResponse(image.file_key);
 	} catch (error) {
 		console.error('Error retrieving file:', error);
 		return json({ message: 'File not found' }, { status: 404 });

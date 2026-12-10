@@ -15,9 +15,31 @@ model admin_user {
 }
 
 model content {
-  id     BigInt  @id @default(autoincrement())
-  title  String  @db.VarChar(255)
-  active Boolean @default(false)
+  id               BigInt          @id @default(autoincrement())
+  title            String          @db.VarChar(255)
+  active           Boolean         @default(false)
+  start_date       DateTime?       @db.Date
+  end_date         DateTime?       @db.Date
+  days_of_week     Int[]           @default([]) @db.SmallInt
+  schedule_mode    String          @default("always") @db.VarChar(20)
+  start_time       String?         @db.VarChar(5)
+  end_time         String?         @db.VarChar(5)
+  prayers          String[]        @default([]) @db.VarChar(10)
+  minutes_before   Int             @default(0) @db.SmallInt
+  minutes_after    Int             @default(0) @db.SmallInt
+  duration_seconds Int             @default(6) @db.SmallInt
+  auto_disabled_at DateTime?       @db.Timestamptz(6)
+  images           content_image[]
+}
+
+model content_image {
+  id          BigInt  @id @default(autoincrement())
+  content_id  BigInt
+  order_index Int     @default(0)
+  file_key    String  @db.VarChar(255)
+  content     content @relation(fields: [content_id], references: [id], onDelete: Cascade)
+
+  @@index([content_id, order_index])
 }
 
 model study_session {

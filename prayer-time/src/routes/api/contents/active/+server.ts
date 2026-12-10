@@ -1,25 +1,37 @@
 import { prisma } from '$lib/server/prisma';
+import { computeStatus } from '$lib/server/schedule';
+import {
+	autoDisableExpired,
+	errorResponse,
+	prayerTimesFor,
+	referenceTime,
+	toDto,
+	toRule,
+	withImages,
+	type ContentRow
+} from '$lib/server/contents';
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 
-function toDto(item: { id: bigint; title: string; active: boolean }) {
-	return {
-		id: Number(item.id),
-		title: item.title,
-		active: item.active,
-		url: `/api/contents/${item.id}/file`
-	};
-}
-
-export const GET: RequestHandler = async () => {
+// GET /api/contents/active — konten yang sedang dijadwalkan tayang (untuk layar).
+// Query opsional: latitude, longitude (lokasi layar), time (ISO, Time Machine).
+export const GET: RequestHandler = async ({ url }) => {
 	try {
-		const items = await prisma.content.findMany({
+		const now = referenceTime(url);
+		await autoDisableExpired(now);
+		const items = (await prisma.content.findMany({
 			where: { active: true },
-			orderBy: { id: 'desc' }
-		});
-		return json(items.map(toDto));
+			orderBy: { id: 'desc' },
+			include: withImages
+		})) as ContentRow[];
+		const prayerTimes = await prayerTimesFor(items, now, url);
+
+		const live = items
+			.filter((item) => (item.images?.length ?? 0) > 0)
+			.filter((item) => computeStatus(toRule(item), now, prayerTimes) === 'live')
+			.map((item) => toDto(item, 'live'));
+		return json(live);
 	} catch (err) {
-		console.error('Error fetching active contents:', err);
-		return json({ message: 'Internal server error' }, { status: 500 });
+		return errorResponse(err, 'fetching active contents');
 	}
 };
