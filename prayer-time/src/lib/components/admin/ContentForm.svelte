@@ -228,6 +228,26 @@
 		);
 	});
 
+	// Peringatan perubahan belum disimpan saat drawer ditutup.
+	const snapshot = () =>
+		JSON.stringify({
+			title,
+			active,
+			scheduled,
+			days,
+			form,
+			images: images.map((i) => i.key)
+		});
+	const initialSnapshot = snapshot();
+	const isDirty = $derived(snapshot() !== initialSnapshot);
+	let confirmDiscard = $state(false);
+
+	function requestClose() {
+		if (isSubmitting) return;
+		if (isDirty) confirmDiscard = true;
+		else onclose();
+	}
+
 	// Gaya mengikuti prototipe admin (Prayer Time Design System).
 	const segStyle = (on: boolean) =>
 		on
@@ -237,11 +257,17 @@
 		on ? 'bg-[#4a4643] text-white border-[#4a4643]' : 'bg-white text-[#4a4643] border-[#e5e2dd]';
 	const fieldLabel = 'text-[12px] font-bold text-[#4a4643]';
 	const fieldInput =
-		'box-border w-full h-11 px-3 rounded-xl border-[1.5px] border-[#e5e2dd] bg-white text-sm text-[#3a3533] outline-none focus:border-[#4a4643]';
+		'box-border w-full h-11 px-3 rounded-xl border-[1.5px] border-[#e5e2dd] bg-white text-sm text-[#3a3533] placeholder:text-[#757575] outline-none focus:border-[#4a4643]';
 	const errText = 'text-[12px] font-bold text-[#b33d3d]';
 </script>
 
-<svelte:window onkeydown={(e) => e.key === 'Escape' && !isSubmitting && onclose()} />
+<svelte:window
+	onkeydown={(e) => {
+		if (e.key !== 'Escape' || isSubmitting) return;
+		if (confirmDiscard) confirmDiscard = false;
+		else requestClose();
+	}}
+/>
 
 <div
 	class="fixed inset-0 z-50 flex justify-end bg-[rgba(58,53,51,0.45)]"
@@ -251,7 +277,7 @@
 		type="button"
 		aria-label="Tutup form"
 		class="flex-1 border-none bg-transparent cursor-default"
-		onclick={onclose}
+		onclick={requestClose}
 	></button>
 	<section
 		aria-label={isEditing ? 'Ubah konten' : 'Konten baru'}
@@ -269,7 +295,7 @@
 			</div>
 			<button
 				type="button"
-				onclick={onclose}
+				onclick={requestClose}
 				aria-label="Tutup"
 				class="w-11 h-11 rounded-full bg-[#f7f6f3] text-[#4a4643] flex items-center justify-center"
 			>
@@ -390,7 +416,7 @@
 					type="text"
 					bind:value={title}
 					placeholder="Misalnya: Pengumuman Sholat Jumat"
-					class="box-border w-full h-12 px-3.5 rounded-xl border-[1.5px] border-[#e5e2dd] bg-white text-[15px] font-semibold outline-none focus:border-[#4a4643]"
+					class="box-border w-full h-12 px-3.5 rounded-xl border-[1.5px] border-[#e5e2dd] bg-white text-[15px] font-semibold placeholder:text-[#757575] outline-none focus:border-[#4a4643]"
 				/>
 				{#if errors.title}<span class={errText}>{errors.title}</span>{/if}
 			</div>
@@ -631,21 +657,50 @@
 			{/if}
 		</div>
 
+		{#if confirmDiscard}
+			<div
+				role="alertdialog"
+				aria-label="Perubahan belum disimpan"
+				class="flex flex-col gap-3 px-7 pt-4 pb-6 border-t border-[#fed7aa] bg-[#fff7ed]"
+			>
+				<div class="flex flex-col gap-0.5">
+					<span class="text-[14px] font-extrabold text-[#9a3412]">Perubahan belum disimpan</span>
+					<span class="text-[13px] text-[#4a4643]"
+						>Kalau ditutup sekarang, perubahan di form ini hilang.</span
+					>
+				</div>
+				<div class="flex gap-3">
+					<button
+						type="button"
+						onclick={() => (confirmDiscard = false)}
+						class="flex-1 h-12 border-[1.5px] border-[#e5e2dd] rounded-[14px] bg-white text-sm font-bold"
+						>Lanjut mengisi</button
+					>
+					<button
+						type="button"
+						onclick={onclose}
+						class="flex-1 h-12 rounded-[14px] bg-[#b33d3d] text-sm font-bold text-white"
+						>Buang perubahan</button
+					>
+				</div>
+			</div>
+		{:else}
 		<div class="flex gap-3 px-7 pt-4 pb-6 border-t border-[#eeebe6]">
 			<button
 				type="button"
-				onclick={onclose}
-				class="flex-1 h-12 border-[1.5px] border-[#e5e2dd] rounded-[14px] bg-white text-sm font-bold"
+				onclick={requestClose}
+				class="flex-1 h-12 px-1.5 border-[1.5px] border-[#e5e2dd] rounded-[14px] bg-white text-sm font-bold"
 				>Batal</button
 			>
 			<button
 				type="button"
 				onclick={handleSave}
 				disabled={isSubmitting}
-				class="flex-[2] h-12 rounded-[14px] bg-[#4a4643] text-sm font-bold text-white disabled:opacity-60"
+				class="flex-[2] h-12 px-1.5 rounded-[14px] bg-[#4a4643] text-sm font-bold text-white disabled:opacity-60"
 			>
 				{isSubmitting ? 'Menyimpan...' : 'Simpan konten'}
 			</button>
 		</div>
+		{/if}
 	</section>
 </div>

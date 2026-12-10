@@ -35,6 +35,8 @@ export interface Content extends ContentSchedule {
 	images: ContentImage[];
 	auto_disabled_at: string | null;
 	status?: ContentStatus;
+	/** Diisi di M3 (konten prioritas). */
+	is_priority?: boolean;
 }
 
 export const DURATION_MIN = 3;
@@ -53,13 +55,56 @@ export const PRAYERS: { key: PrayerKey; label: string }[] = [
 	{ key: 'isha', label: 'Isya' }
 ];
 
-export const STATUS_META: Record<ContentStatus, { label: string; className: string }> = {
-	live: { label: 'Sedang tayang', className: 'bg-green-100 text-green-800' },
-	scheduled: { label: 'Terjadwal', className: 'bg-amber-50 text-amber-800' },
-	off_hours: { label: 'Di luar jam tayang', className: 'bg-stone-100 text-stone-700' },
-	ended: { label: 'Berakhir', className: 'bg-gray-200 text-gray-700' },
-	inactive: { label: 'Non-aktif', className: 'bg-red-50 text-red-700' }
+/** Warna status mengikuti prototipe admin (Admin.dc.html). */
+export const STATUS_META: Record<
+	ContentStatus,
+	{ label: string; className: string; bg: string; fg: string; dot: string }
+> = {
+	live: {
+		label: 'Sedang tayang',
+		className: 'bg-[#dcfce7] text-[#166534]',
+		bg: '#dcfce7',
+		fg: '#166534',
+		dot: '#16a34a'
+	},
+	scheduled: {
+		label: 'Terjadwal',
+		className: 'bg-[#e0ecfb] text-[#1e4f8a]',
+		bg: '#e0ecfb',
+		fg: '#1e4f8a',
+		dot: '#2563eb'
+	},
+	off_hours: {
+		label: 'Di luar jam tayang',
+		className: 'bg-[#fff7ed] text-[#9a3412]',
+		bg: '#fff7ed',
+		fg: '#9a3412',
+		dot: '#ea580c'
+	},
+	ended: {
+		label: 'Berakhir',
+		className: 'bg-[#ede9e4] text-[#4a4643]',
+		bg: '#ede9e4',
+		fg: '#4a4643',
+		dot: '#8e8378'
+	},
+	inactive: {
+		label: 'Non-aktif',
+		className: 'bg-[#fbebeb] text-[#9b2c2c]',
+		bg: '#fbebeb',
+		fg: '#9b2c2c',
+		dot: '#b33d3d'
+	}
 };
+
+/** Kartu ringkasan di atas daftar. "Terjadwal" mencakup yang di luar jam tayang. */
+export type SummaryFilter = 'live' | 'scheduled' | 'ended' | 'inactive';
+export const SUMMARY_TILES: { key: SummaryFilter; label: string; statuses: ContentStatus[] }[] = [
+	{ key: 'live', label: 'Sedang tayang', statuses: ['live'] },
+	{ key: 'scheduled', label: 'Terjadwal', statuses: ['scheduled', 'off_hours'] },
+	{ key: 'ended', label: 'Berakhir', statuses: ['ended'] },
+	{ key: 'inactive', label: 'Non-aktif', statuses: ['inactive'] }
+];
 
 export const STATUS_ORDER: ContentStatus[] = [
 	'live',
@@ -149,6 +194,51 @@ export function scheduleSummary(s: ContentSchedule): string {
 	}
 	parts.push(`${s.duration_seconds} dtk`);
 	return parts.join(', ');
+}
+
+/** Apakah jadwal punya aturan (bukan "Selalu"). */
+export function isScheduled(s: ContentSchedule): boolean {
+	return (
+		s.schedule_mode !== 'always' ||
+		!!s.start_date ||
+		!!s.end_date ||
+		(s.days_of_week.length > 0 && s.days_of_week.length < 7)
+	);
+}
+
+/**
+ * Kalimat jadwal di kartu daftar, format prototipe admin, mis.
+ * "Tiap Jumat · 30 mnt sebelum sampai 15 mnt sesudah Dzuhur."
+ */
+export function cardSchedule(item: Content): string {
+	if (item.status === 'ended' && item.end_date)
+		return `Berakhir ${formatDate(item.end_date)}, dinonaktifkan otomatis.`;
+	if (!isScheduled(item)) return 'Selalu tayang selama aktif.';
+	const parts: string[] = [];
+	const days = item.days_of_week;
+	parts.push(
+		days.length === 0 || days.length === 7
+			? 'Setiap hari'
+			: `Tiap ${[...days]
+					.sort()
+					.map((d) => DAYS[d])
+					.join(', ')}`
+	);
+	if (item.schedule_mode === 'fixed_time')
+		parts.push(`${item.start_time || '--:--'} sampai ${item.end_time || '--:--'} WIB`);
+	if (item.schedule_mode === 'prayer_relative') {
+		const names = PRAYERS.filter((p) => item.prayers.includes(p.key)).map((p) => p.label);
+		parts.push(
+			names.length
+				? `${item.minutes_before} mnt sebelum sampai ${item.minutes_after} mnt sesudah ${names.length === 5 ? 'setiap sholat' : names.join(', ')}`
+				: 'belum ada sholat acuan'
+		);
+	}
+	if (item.start_date && item.end_date)
+		parts.push(`${formatDate(item.start_date)} sampai ${formatDate(item.end_date)}`);
+	else if (item.start_date) parts.push(`mulai ${formatDate(item.start_date)}`);
+	else if (item.end_date) parts.push(`sampai ${formatDate(item.end_date)}`);
+	return parts.join(' · ') + '.';
 }
 
 /** Teks tambahan di samping label status. */

@@ -1,10 +1,11 @@
 <script lang="ts">
 	import { page } from '$app/state';
-	import { fade } from 'svelte/transition';
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
+	import { adminStats, refreshAdminStats } from '$lib/adminStats.svelte';
 
 	let { children } = $props();
+	let menuOpen = $state(false);
 
 	onMount(() => {
 		const getCookie = (name: string) => {
@@ -12,89 +13,190 @@
 			const parts = value.split(`; ${name}=`);
 			if (parts.length === 2) return parts.pop()?.split(';').shift();
 		};
-		const jwt = getCookie('jwt');
-		if (!jwt) {
+		if (!getCookie('jwt')) {
 			goto('/login');
+			return;
 		}
+		refreshAdminStats();
+		// Jumlah "sedang tayang" bergantung pada jam; segarkan tiap menit.
+		const timer = setInterval(refreshAdminStats, 60_000);
+		return () => clearInterval(timer);
 	});
 
-	function handleLogout() {
+	function handleLogout(e: MouseEvent) {
+		e.preventDefault();
 		document.cookie = 'jwt=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/;';
 		goto('/login');
 	}
 
-	const icons = {
-		MapPin: `<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>`,
-		SettingsIcon: `<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#D1C7BD" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>`,
-		LogOut: `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" x2="9" y1="12" y2="12"/></svg>`
-	};
+	// Menu sesuai prototipe admin (Admin.dc.html). Timeline menyusul di M3.
+	const navItems = $derived([
+		{ href: '/admin/contents', label: 'Konten slide', count: adminStats.contents },
+		{ href: '/admin/study-sessions', label: 'Jadwal kajian', count: adminStats.upcomingSessions }
+	]);
+
+	const isActive = (href: string) => page.url.pathname.startsWith(href);
+
+	// Tutup menu HP setiap pindah halaman.
+	$effect(() => {
+		void page.url.pathname;
+		menuOpen = false;
+	});
 </script>
 
-<div class="min-h-screen bg-[#F1F3F4] text-[#333] p-4 md:p-6 pb-20">
-	<!-- Header Bar -->
-	<header
-		class="max-w-5xl mx-auto mb-8 flex flex-col md:flex-row md:items-center justify-between gap-4"
+<div
+	class="min-h-screen leading-[normal] flex flex-col md:flex-row md:flex-wrap bg-[#f7f6f3] text-[#3a3533] font-['Plus_Jakarta_Sans',system-ui,sans-serif]"
+>
+	<!-- Bar atas versi HP -->
+	<div
+		class="md:hidden sticky top-0 z-40 flex items-center justify-between gap-3 px-4 h-16 bg-[#4a4643] text-[#f7f6f3]"
 	>
 		<div class="flex items-center gap-3">
-			<div class="bg-[#4D4D4D] p-2.5 rounded-xl shadow-md">
-				{@html icons.MapPin}
-			</div>
-			<h1 class="text-lg font-black tracking-tight text-[#2D2D2D] italic uppercase">
-				PRAYERTIME CMS
-			</h1>
-		</div>
-		<div class="flex items-center gap-3 mt-1">
-			<button
-				onclick={handleLogout}
-				class="flex items-center gap-1.5 px-3 py-1.5 bg-red-50 text-red-500 rounded-lg text-[9px] font-black uppercase tracking-wider hover:bg-red-100 transition-colors border border-red-100 cursor-pointer"
+			<div
+				class="w-10 h-10 rounded-[14px] bg-[#ded9d1] text-[#4a4643] flex items-center justify-center"
 			>
-				{@html icons.LogOut}
-				KELUAR
-			</button>
+				<svg
+					aria-hidden="true"
+					width="20"
+					height="20"
+					viewBox="0 0 24 24"
+					fill="none"
+					stroke="currentColor"
+					stroke-width="2.2"
+					stroke-linecap="round"
+					><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg
+				>
+			</div>
+			<div class="flex flex-col">
+				<span class="text-[16px] font-extrabold tracking-[-0.02em]">Prayer Time</span>
+				<span class="text-[12px] font-semibold text-[#ded9d1]">Panel Takmir</span>
+			</div>
 		</div>
-	</header>
+		<button
+			type="button"
+			aria-label={menuOpen ? 'Tutup menu' : 'Buka menu'}
+			aria-expanded={menuOpen}
+			aria-controls="menu-admin"
+			onclick={() => (menuOpen = !menuOpen)}
+			class="w-11 h-11 rounded-xl bg-transparent border-none text-[#f7f6f3] flex items-center justify-center"
+		>
+			<svg
+				aria-hidden="true"
+				width="22"
+				height="22"
+				viewBox="0 0 24 24"
+				fill="none"
+				stroke="currentColor"
+				stroke-width="2"
+				stroke-linecap="round"
+			>
+				{#if menuOpen}
+					<path d="M18 6L6 18M6 6l12 12"></path>
+				{:else}
+					<path d="M4 7h16M4 12h16M4 17h16"></path>
+				{/if}
+			</svg>
+		</button>
+	</div>
 
-	<!-- Navigation Tabs -->
-	<nav class="max-w-5xl mx-auto mb-6 flex gap-2">
-		<a
-			href="/admin/contents"
-			class="px-5 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all {page
-				.url.pathname === '/admin/contents'
-				? 'bg-[#D1C7BD] text-[#4A433D]'
-				: 'bg-white text-gray-400 hover:text-gray-600'} shadow-sm"
-		>
-			Manajemen Konten
-		</a>
-		<a
-			href="/admin/study-sessions"
-			class="px-5 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all {page
-				.url.pathname === '/admin/study-sessions'
-				? 'bg-[#D1C7BD] text-[#4A433D]'
-				: 'bg-white text-gray-400 hover:text-gray-600'} shadow-sm"
-		>
-			Jadwal Kajian
-		</a>
+	<nav
+		id="menu-admin"
+		aria-label="Menu admin"
+		class="{menuOpen
+			? 'flex'
+			: 'hidden'} md:flex fixed inset-x-0 top-16 bottom-0 z-30 md:z-auto overflow-y-auto md:overflow-visible md:[flex:1_1_240px] md:min-h-screen md:sticky md:top-0 md:h-screen box-border px-4 py-6 bg-[#4a4643] text-[#f7f6f3] flex-col gap-7"
+	>
+		<div class="hidden md:flex items-center gap-3 px-2">
+			<div
+				class="w-10 h-10 rounded-[14px] bg-[#ded9d1] text-[#4a4643] flex items-center justify-center"
+			>
+				<svg
+					aria-hidden="true"
+					width="20"
+					height="20"
+					viewBox="0 0 24 24"
+					fill="none"
+					stroke="currentColor"
+					stroke-width="2.2"
+					stroke-linecap="round"
+					><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg
+				>
+			</div>
+			<div class="flex flex-col">
+				<span class="text-[16px] font-extrabold tracking-[-0.02em]">Prayer Time</span>
+				<span class="text-[12px] font-semibold text-[#ded9d1]">Panel Takmir</span>
+			</div>
+		</div>
+
+		<div class="flex flex-col gap-1">
+			<span class="text-[11px] font-bold uppercase tracking-[0.12em] text-[#ded9d1] px-3 pb-1.5"
+				>Kelola layar</span
+			>
+			{#each navItems as nav (nav.href)}
+				{#if isActive(nav.href)}
+					<a
+						href={nav.href}
+						aria-current="page"
+						class="flex items-center gap-3 h-11 px-3 rounded-xl bg-[#ded9d1] text-[#3a3533] text-[14px] font-extrabold no-underline"
+					>
+						<span class="w-2 h-2 rounded-full bg-[#4a4643]"></span>
+						<span class="flex-1">{nav.label}</span>
+						<span class="text-[12px] font-bold">{nav.count ?? ''}</span>
+					</a>
+				{:else}
+					<a
+						href={nav.href}
+						class="flex items-center gap-3 h-11 px-3 rounded-xl bg-transparent text-[#f7f6f3] text-[14px] font-semibold no-underline hover:bg-white/5"
+					>
+						<span class="w-2 h-2 rounded-full border-[1.5px] border-[#ded9d1] box-border"></span>
+						<span class="flex-1">{nav.label}</span>
+						<span class="text-[12px] font-semibold text-[#ded9d1]">{nav.count ?? ''}</span>
+					</a>
+				{/if}
+			{/each}
+		</div>
+
+		<div class="mt-auto flex flex-col gap-2">
+			<div class="p-3.5 rounded-2xl bg-[#3a3533] flex flex-col gap-1.5">
+				<span class="text-[11px] font-bold uppercase tracking-[0.12em] text-[#ded9d1]"
+					>Di layar sekarang</span
+				>
+				<span class="text-[22px] font-extrabold tracking-[-0.02em]" data-testid="live-count"
+					>{adminStats.live ?? '–'} konten</span
+				>
+				<span class="text-[12px] text-[#ded9d1]">bergantian di slide utama</span>
+			</div>
+			<a
+				href="/login"
+				onclick={handleLogout}
+				class="flex items-center gap-2.5 h-11 px-3 rounded-xl text-[#f7f6f3] text-[14px] font-semibold no-underline hover:bg-white/5"
+			>
+				<svg
+					aria-hidden="true"
+					width="18"
+					height="18"
+					viewBox="0 0 24 24"
+					fill="none"
+					stroke="currentColor"
+					stroke-width="2"
+					stroke-linecap="round"
+					stroke-linejoin="round"
+					><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"></path></svg
+				>
+				Keluar
+			</a>
+		</div>
 	</nav>
 
-	<main class="max-w-5xl mx-auto">
+	<main
+		class="md:[flex:999_1_560px] min-w-0 box-border px-4 pt-6 pb-12 md:px-10 md:pt-8 md:pb-12 flex flex-col gap-6"
+	>
 		{@render children()}
 	</main>
-
-	<!-- Footer -->
-	<footer class="max-w-5xl mx-auto mt-16 pb-8 text-center">
-		<div
-			class="inline-flex items-center gap-2 bg-white px-5 py-2.5 rounded-full shadow-sm border border-gray-100"
-		>
-			{@html icons.SettingsIcon}
-			<span class="text-[8px] font-black text-gray-300 uppercase tracking-[0.2em]"
-				>Prayertime CMS</span
-			>
-		</div>
-	</footer>
 </div>
 
 <style>
 	:global(body) {
-		background-color: #f1f3f4;
+		background-color: #f7f6f3;
 	}
 </style>

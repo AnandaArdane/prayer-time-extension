@@ -85,6 +85,8 @@ html, body {
     margin: 0;
     padding: 0;
     overflow-x: hidden;
+    /* clip: tetap memotong, tapi tidak membuat area gulir baru (position: sticky tetap jalan) */
+    overflow-x: clip;
 }
 
 body {

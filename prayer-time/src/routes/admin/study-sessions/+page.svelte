@@ -82,9 +82,7 @@
 		if (!currentItem.title?.trim()) return;
 		isSubmitting = true;
 
-		const url = isEditing
-			? `/api/study-sessions/${currentItem.id}`
-			: '/api/study-sessions';
+		const url = isEditing ? `/api/study-sessions/${currentItem.id}` : '/api/study-sessions';
 
 		const method = isEditing ? 'PUT' : 'POST';
 
@@ -246,23 +244,25 @@
 				class="bg-white rounded-[1.5rem] p-5 shadow-sm border border-gray-50 flex flex-col md:flex-row gap-4 hover:shadow-md transition-all group relative"
 				in:fade
 			>
-				<div class="w-16 h-16 md:w-20 md:h-20 bg-[#F8F9FA] rounded-xl flex flex-col items-center justify-center text-gray-300 border border-dashed border-gray-200 relative overflow-hidden shrink-0">
+				<div
+					class="w-16 h-16 md:w-20 md:h-20 bg-[#F8F9FA] rounded-xl flex flex-col items-center justify-center text-gray-300 border border-dashed border-gray-200 relative overflow-hidden shrink-0"
+				>
 					{#if item.url}
-						<img
-							src={item.url}
-							alt={item.title}
-							class="w-full h-full object-cover"
-						/>
+						<img src={item.url} alt={item.title} class="w-full h-full object-cover" />
 					{:else}
 						{@html icons.Image}
-						<span class="text-[7px] font-black mt-1 uppercase tracking-tighter text-gray-400">IMAGE</span>
+						<span class="text-[7px] font-black mt-1 uppercase tracking-tighter text-gray-400"
+							>IMAGE</span
+						>
 					{/if}
 				</div>
 				<div class="flex-1 min-w-0">
 					<div class="flex justify-between items-start">
 						<div class="flex-1 pr-10">
 							<div class="flex items-center gap-2 mb-1">
-								<span class="text-[9px] text-gray-300 font-bold tracking-widest uppercase">ID: {item.id}</span>
+								<span class="text-[9px] text-gray-300 font-bold tracking-widest uppercase"
+									>ID: {item.id}</span
+								>
 							</div>
 							<h3 class="font-bold text-[#2D2D2D] text-lg leading-tight mb-2">
 								{item.title}
@@ -285,19 +285,19 @@
 					</div>
 
 					<div class="space-y-2 pt-2 border-t border-gray-50">
-					<div class="flex items-center gap-2 text-gray-500">
-						{@html icons.Calendar}
-						<span class="text-xs font-medium">{formatDate(item.date)}</span>
+						<div class="flex items-center gap-2 text-gray-500">
+							{@html icons.Calendar}
+							<span class="text-xs font-medium">{formatDate(item.date)}</span>
+						</div>
+						<div class="flex items-center gap-2 text-gray-500">
+							{@html icons.Clock}
+							<span class="text-xs font-medium">{item.time.substring(0, 5)} WIB</span>
+						</div>
+						<div class="flex items-center gap-2 text-gray-500">
+							{@html icons.MapPinSmall}
+							<span class="text-xs font-medium">{item.place || 'Masjid Al-Barkah'}</span>
+						</div>
 					</div>
-					<div class="flex items-center gap-2 text-gray-500">
-						{@html icons.Clock}
-						<span class="text-xs font-medium">{item.time.substring(0, 5)} WIB</span>
-					</div>
-					<div class="flex items-center gap-2 text-gray-500">
-						{@html icons.MapPinSmall}
-						<span class="text-xs font-medium">{item.place || 'Masjid Al-Barkah'}</span>
-					</div>
-				</div>
 				</div>
 			</div>
 		{/each}
@@ -334,7 +334,8 @@
 					<label
 						for="fileInput"
 						class="block text-[10px] font-black text-gray-400 uppercase tracking-widest mb-2"
-					>Poster Kajian (Opsional)</label>
+						>Poster Kajian (Opsional)</label
+					>
 					<div
 						role="button"
 						tabindex="0"
@@ -343,16 +344,24 @@
 						class="relative group cursor-pointer"
 					>
 						{#if imagePreview}
-							<div class="w-full h-48 bg-[#F8F9FA] rounded-2xl overflow-hidden border-2 border-gray-100 relative flex items-center justify-center">
+							<div
+								class="w-full h-48 bg-[#F8F9FA] rounded-2xl overflow-hidden border-2 border-gray-100 relative flex items-center justify-center"
+							>
 								<img src={imagePreview} class="w-full h-full object-contain" alt="Preview" />
-								<div class="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-all">
+								<div
+									class="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-all"
+								>
 									{@html icons.Upload}
 								</div>
 							</div>
 						{:else}
-							<div class="w-full h-48 bg-[#F8F9FA] rounded-2xl border-2 border-dashed border-gray-200 flex flex-col items-center justify-center text-gray-400 hover:bg-[#F1F3F4]">
+							<div
+								class="w-full h-48 bg-[#F8F9FA] rounded-2xl border-2 border-dashed border-gray-200 flex flex-col items-center justify-center text-gray-400 hover:bg-[#F1F3F4]"
+							>
 								{@html icons.UploadGray}
-								<span class="text-[9px] font-black uppercase tracking-widest text-center px-4">Klik untuk unggah</span>
+								<span class="text-[9px] font-black uppercase tracking-widest text-center px-4"
+									>Klik untuk unggah</span
+								>
 							</div>
 						{/if}
 					</div>
