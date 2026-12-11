@@ -35,8 +35,53 @@ export interface Content extends ContentSchedule {
 	images: ContentImage[];
 	auto_disabled_at: string | null;
 	status?: ContentStatus;
-	/** Diisi di M3 (konten prioritas). */
+	/** M3: selama jendela tayangnya, konten biasa ditahan. */
 	is_priority?: boolean;
+}
+
+/**
+ * Warna latar per konten (palet prototipe), dipilih dari id konten.
+ * [latar, tinta ikon di kartu, tinta teks di batang timeline]
+ */
+export const TILES: [string, string, string][] = [
+	['#ded9d1', '#4a4643', '#3a3533'],
+	['#e2dbd1', '#5e564d', '#3a3533'],
+	['#c4b9af', '#3a3533', '#3a3533'],
+	['#797166', '#f7f6f3', '#ffffff'],
+	['#4a4643', '#ded9d1', '#ffffff'],
+	['#d1c7bd', '#4a433d', '#3a3533']
+];
+export const tileFor = (id: number) =>
+	TILES[(((id - 1) % TILES.length) + TILES.length) % TILES.length];
+
+/**
+ * Peringatan saklar prioritas (prototipe admin): prioritas yang jendelanya panjang
+ * menahan konten biasa terlalu lama. Hanya peringatan, simpan tetap boleh.
+ */
+export function priorityWarning(
+	isPriority: boolean,
+	scheduled: boolean,
+	s: Pick<
+		ContentSchedule,
+		'schedule_mode' | 'start_time' | 'end_time' | 'minutes_before' | 'minutes_after'
+	>
+): string {
+	if (!isPriority) return '';
+	if (!scheduled || s.schedule_mode === 'always')
+		return 'Konten ini tampil sepanjang hari. Kalau dijadikan prioritas, semua konten biasa tidak akan pernah tampil. Atur jam tayang atau pilih relatif waktu sholat.';
+	if (s.schedule_mode === 'fixed_time' && s.start_time && s.end_time) {
+		const [ah, am] = s.start_time.split(':').map(Number);
+		const [bh, bm] = s.end_time.split(':').map(Number);
+		const w = bh * 60 + bm - (ah * 60 + am);
+		if (w >= 180)
+			return `Jendela tayangnya ${Math.round(w / 60)} jam. Selama itu konten biasa tertahan. Prioritas paling pas untuk jendela pendek.`;
+	}
+	if (
+		s.schedule_mode === 'prayer_relative' &&
+		(Number(s.minutes_before) || 0) + (Number(s.minutes_after) || 0) >= 180
+	)
+		return 'Jendela sekitar sholat ini panjang. Konten biasa akan lama tertahan.';
+	return '';
 }
 
 export const DURATION_MIN = 3;

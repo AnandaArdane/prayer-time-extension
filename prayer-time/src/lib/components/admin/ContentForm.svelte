@@ -10,6 +10,7 @@
 		OFFSET_MAX,
 		emptySchedule,
 		formatDate,
+		priorityWarning,
 		validateForm,
 		type Content,
 		type ContentSchedule,
@@ -47,6 +48,7 @@
 
 	let title = $state(item?.title ?? '');
 	let active = $state(item?.active ?? true);
+	let isPriority = $state(item?.is_priority ?? false);
 	let form = $state<ContentSchedule>(initial);
 	// Hari dipilih secara eksplisit di form; 7 hari dikirim sebagai [] (= setiap hari).
 	let days = $state<number[]>(
@@ -150,6 +152,7 @@
 			JSON.stringify({
 				title: title.trim(),
 				active,
+				is_priority: isPriority,
 				...effective,
 				start_time: effective.schedule_mode === 'fixed_time' ? effective.start_time : null,
 				end_time: effective.schedule_mode === 'fixed_time' ? effective.end_time : null,
@@ -224,15 +227,19 @@
 			text +
 			(n > 1
 				? ` ${n} gambar tampil berurutan, ${d} detik per gambar (${n * d} detik satu giliran).`
-				: ` Tampil ${d} detik per giliran.`)
+				: ` Tampil ${d} detik per giliran.`) +
+			(isPriority ? ' Prioritas: konten biasa ditahan selama jendela ini.' : '')
 		);
 	});
+
+	const prioWarning = $derived(priorityWarning(isPriority, scheduled, form));
 
 	// Peringatan perubahan belum disimpan saat drawer ditutup.
 	const snapshot = () =>
 		JSON.stringify({
 			title,
 			active,
+			isPriority,
 			scheduled,
 			days,
 			form,
@@ -621,6 +628,48 @@
 				</div>
 			</div>
 
+			<!-- Prioritas (M3) -->
+			<div
+				class="flex flex-col gap-2.5 px-[18px] py-4 rounded-[18px] border-[1.5px] {isPriority
+					? 'border-[#ea580c] bg-[#fff7ed]'
+					: 'border-[#e5e2dd] bg-white'}"
+			>
+				<div class="flex items-center justify-between gap-3">
+					<div class="flex flex-col gap-0.5">
+						<span class="text-[13px] font-bold">Prioritas: tampil sendiri</span>
+						<span class="text-[12px] leading-[1.45] text-[#4a4643]"
+							>Selama jendela tayang konten ini, konten biasa ditahan. Cocok untuk konten menjelang
+							sholat.</span
+						>
+					</div>
+					<button
+						type="button"
+						role="switch"
+						aria-checked={isPriority}
+						aria-label="Prioritas"
+						onclick={() => (isPriority = !isPriority)}
+						class="relative w-12 h-7 shrink-0 rounded-full p-0 {isPriority
+							? 'bg-[#ea580c]'
+							: 'bg-[#c4b9af]'}"
+					>
+						<span
+							class="absolute top-[3px] w-[22px] h-[22px] rounded-full bg-white shadow-[0_1px_2px_rgba(0,0,0,0.2)] transition-all {isPriority
+								? 'left-[23px]'
+								: 'left-[3px]'}"
+						></span>
+					</button>
+				</div>
+				{#if prioWarning}
+					<div
+						role="note"
+						class="px-3 py-2.5 rounded-[10px] bg-[#fbebeb] text-[#9b2c2c] text-[12px] font-bold leading-[1.45]"
+						data-testid="priority-warning"
+					>
+						{prioWarning}
+					</div>
+				{/if}
+			</div>
+
 			<!-- Status aktif -->
 			<div
 				class="flex items-center justify-between gap-3 px-[18px] py-4 rounded-[18px] bg-[#f7f6f3]"
@@ -685,22 +734,22 @@
 				</div>
 			</div>
 		{:else}
-		<div class="flex gap-3 px-7 pt-4 pb-6 border-t border-[#eeebe6]">
-			<button
-				type="button"
-				onclick={requestClose}
-				class="flex-1 h-12 px-1.5 border-[1.5px] border-[#e5e2dd] rounded-[14px] bg-white text-sm font-bold"
-				>Batal</button
-			>
-			<button
-				type="button"
-				onclick={handleSave}
-				disabled={isSubmitting}
-				class="flex-[2] h-12 px-1.5 rounded-[14px] bg-[#4a4643] text-sm font-bold text-white disabled:opacity-60"
-			>
-				{isSubmitting ? 'Menyimpan...' : 'Simpan konten'}
-			</button>
-		</div>
+			<div class="flex gap-3 px-7 pt-4 pb-6 border-t border-[#eeebe6]">
+				<button
+					type="button"
+					onclick={requestClose}
+					class="flex-1 h-12 px-1.5 border-[1.5px] border-[#e5e2dd] rounded-[14px] bg-white text-sm font-bold"
+					>Batal</button
+				>
+				<button
+					type="button"
+					onclick={handleSave}
+					disabled={isSubmitting}
+					class="flex-[2] h-12 px-1.5 rounded-[14px] bg-[#4a4643] text-sm font-bold text-white disabled:opacity-60"
+				>
+					{isSubmitting ? 'Menyimpan...' : 'Simpan konten'}
+				</button>
+			</div>
 		{/if}
 	</section>
 </div>
