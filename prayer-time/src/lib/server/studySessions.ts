@@ -20,6 +20,12 @@ export interface SessionSlot {
 	time: string; // HH:MM
 }
 
+/** Libur satu sesi (hari + jam) pada satu tanggal. Sesi lain di tanggal yang sama tidak ikut libur. */
+export interface Holiday {
+	date: string; // YYYY-MM-DD
+	time: string; // HH:MM, jam sesi yang diliburkan
+}
+
 export interface SessionRule {
 	id: number;
 	title: string;
@@ -30,7 +36,7 @@ export interface SessionRule {
 	start_date: string | null;
 	end_date: string | null;
 	slots: SessionSlot[];
-	holidays: string[]; // YYYY-MM-DD
+	holidays: Holiday[];
 	url: string | null;
 }
 
@@ -63,7 +69,7 @@ const withSeconds = (t: string) => (t.length === 5 ? `${t}:00` : t.substring(0, 
  * Ubah satu kajian menjadi sesi bertanggal dalam rentang [from, to] (inklusif).
  * Kajian sekali: satu sesi bila tanggalnya dalam rentang.
  * Kajian rutin: tiap tanggal yang harinya cocok dengan salah satu slot, dalam
- * [start_date, end_date]; tanggal di `holidays` ditandai `is_holiday`.
+ * [start_date, end_date]; sesi (tanggal + jam) yang ada di `holidays` ditandai `is_holiday`.
  */
 export function expandSession(rule: SessionRule, from: string, to: string): SessionOccurrence[] {
 	if (rule.type === 'once') {
@@ -74,13 +80,18 @@ export function expandSession(rule: SessionRule, from: string, to: string): Sess
 	const start = rule.start_date ?? rule.date;
 	const first = start > from ? start : from;
 	const last = rule.end_date && rule.end_date < to ? rule.end_date : to;
-	const holidays = new Set(rule.holidays);
+	const holidays = new Set(rule.holidays.map((h) => `${h.date}|${h.time.substring(0, 5)}`));
 	const out: SessionOccurrence[] = [];
 	for (let d = first; d <= last; d = addDays(d, 1)) {
 		const dow = dayOfWeek(d);
 		for (const slot of rule.slots) {
 			if (slot.day_of_week !== dow) continue;
-			out.push({ ...rule, date: d, time: withSeconds(slot.time), is_holiday: holidays.has(d) });
+			out.push({
+				...rule,
+				date: d,
+				time: withSeconds(slot.time),
+				is_holiday: holidays.has(`${d}|${slot.time.substring(0, 5)}`)
+			});
 		}
 	}
 	return out;
@@ -115,7 +126,7 @@ export interface SessionInput {
 	start_date: string | null;
 	end_date: string | null;
 	slots: SessionSlot[];
-	holidays: string[];
+	holidays: Holiday[];
 }
 
 export interface RawSessionInput {
@@ -204,10 +215,29 @@ export function normalizeSessionInput(
 	slots.sort((a, b) => a.day_of_week - b.day_of_week || a.time.localeCompare(b.time));
 
 	const holidaysRaw = raw.holidays === undefined || raw.holidays === null ? [] : raw.holidays;
-	if (!Array.isArray(holidaysRaw) || !holidaysRaw.every(isValidDate)) {
-		return { ok: false, error: 'Tanggal libur tidak valid.' };
+	if (!Array.isArray(holidaysRaw)) return { ok: false, error: 'Tanggal libur tidak valid.' };
+	const holidayMap = new Map<string, Holiday>();
+	for (const h of holidaysRaw as unknown[]) {
+		if (typeof h === 'string') {
+			// Hanya tanggal: liburkan semua sesi kajian ini di hari itu.
+			if (!isValidDate(h)) return { ok: false, error: 'Tanggal libur tidak valid.' };
+			for (const slot of slots) {
+				if (slot.day_of_week === dayOfWeek(h)) {
+					holidayMap.set(`${h}|${slot.time}`, { date: h, time: slot.time });
+				}
+			}
+			continue;
+		}
+		const o = h as Record<string, unknown> | null;
+		if (!o || !isValidDate(o.date) || typeof o.time !== 'string' || parseTime(o.time) === null) {
+			return { ok: false, error: 'Tanggal libur tidak valid.' };
+		}
+		const time = o.time.substring(0, 5);
+		holidayMap.set(`${o.date}|${time}`, { date: o.date, time });
 	}
-	const holidays = [...new Set(holidaysRaw as string[])].sort();
+	const holidays = [...holidayMap.values()].sort(
+		(a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time)
+	);
 
 	return {
 		ok: true,

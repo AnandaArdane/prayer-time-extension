@@ -4,6 +4,12 @@
  */
 import { DAYS, DAYS_SHORT, formatDate } from '$lib/contentSchedule';
 
+/** Libur satu sesi (tanggal + jam). Sesi lain di tanggal yang sama tidak ikut libur. */
+export interface Holiday {
+	date: string;
+	time: string;
+}
+
 export interface SessionSlot {
 	day_of_week: number; // 0 = Ahad ... 6 = Sabtu
 	time: string; // HH:MM
@@ -20,7 +26,7 @@ export interface StudySessionItem {
 	start_date: string | null;
 	end_date: string | null;
 	slots: SessionSlot[];
-	holidays: string[];
+	holidays: Holiday[];
 	url: string | null;
 	is_holiday: boolean;
 }
@@ -35,7 +41,7 @@ export interface SessionDraft {
 	start_date: string;
 	end_date: string;
 	slots: SessionSlot[];
-	holidays: string[];
+	holidays: Holiday[];
 	url: string | null;
 }
 
@@ -109,7 +115,7 @@ export function draftFromItem(item: StudySessionItem, today: string): SessionDra
 		slots: item.slots.length
 			? item.slots.map((s) => ({ ...s }))
 			: [{ day_of_week: 0, time: '13:00' }],
-		holidays: [...item.holidays],
+		holidays: item.holidays.map((h) => ({ ...h })),
 		url: item.url
 	};
 }
@@ -123,7 +129,11 @@ export function expandDraft(d: SessionDraft, from: string, to: string) {
 	for (let v = first; v <= last; v = addDays(v, 1)) {
 		for (const s of d.slots) {
 			if (s.day_of_week === wday(v)) {
-				out.push({ date: v, time: s.time, holiday: d.holidays.includes(v) });
+				out.push({
+					date: v,
+					time: s.time,
+					holiday: d.holidays.some((h) => h.date === v && h.time === s.time)
+				});
 			}
 		}
 	}

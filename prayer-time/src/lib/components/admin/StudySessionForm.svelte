@@ -30,6 +30,8 @@
 	const initial: SessionDraft = item ? draftFromItem(item, today) : blankDraft(today);
 	let draft = $state<SessionDraft>(initial);
 	let liburInput = $state('');
+	// Sesi yang diliburkan bila hari itu punya lebih dari satu sesi: jam sesi, atau 'all'.
+	let liburSlot = $state('all');
 	let error = $state('');
 	let isSubmitting = $state(false);
 	let posterFile = $state<File | null>(null);
@@ -68,19 +70,35 @@
 		if (draft.slots.length > 1) patch({ slots: draft.slots.filter((_, j) => j !== i) });
 	}
 
+	// Sesi kajian ini yang jatuh di tanggal libur yang dipilih.
+	const liburMatches = $derived(
+		liburInput ? draft.slots.filter((s) => s.day_of_week === wday(liburInput)) : []
+	);
+
 	function addLibur() {
 		const v = liburInput;
 		if (!v) {
 			error = 'Pilih tanggal libur dulu.';
 			return;
 		}
-		if (!draft.slots.some((s) => s.day_of_week === wday(v))) {
+		if (liburMatches.length === 0) {
 			error = `${longDate(v)} bukan hari kajian ini, jadi tidak perlu diliburkan.`;
 			return;
 		}
+		const chosen =
+			liburMatches.length > 1 && liburSlot !== 'all'
+				? liburMatches.filter((s) => s.time === liburSlot)
+				: liburMatches;
+		const added = chosen
+			.filter((s) => !draft.holidays.some((h) => h.date === v && h.time === s.time))
+			.map((s) => ({ date: v, time: s.time }));
 		liburInput = '';
-		if (!draft.holidays.includes(v)) patch({ holidays: [...draft.holidays, v].sort() });
-		else error = '';
+		liburSlot = 'all';
+		patch({
+			holidays: [...draft.holidays, ...added].sort(
+				(a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time)
+			)
+		});
 	}
 
 	function handleFile(e: Event) {
@@ -409,6 +427,18 @@
 								aria-label="Pilih tanggal libur"
 								class="{fieldInput} flex-1"
 							/>
+							{#if liburMatches.length > 1}
+								<select
+									bind:value={liburSlot}
+									aria-label="Sesi yang diliburkan"
+									class="{fieldInput} flex-none w-[130px]"
+								>
+									<option value="all">Semua sesi</option>
+									{#each liburMatches as m (m.time)}
+										<option value={m.time}>Sesi {m.time}</option>
+									{/each}
+								</select>
+							{/if}
 							<button
 								type="button"
 								onclick={addLibur}
@@ -418,13 +448,18 @@
 						</div>
 						{#if draft.holidays.length}
 							<div class="flex flex-wrap gap-1.5">
-								{#each draft.holidays as h (h)}
+								{#each draft.holidays as h (`${h.date}|${h.time}`)}
 									<span
 										class="flex items-center gap-1.5 h-[34px] pl-3 pr-1.5 rounded-full bg-[#fff7ed] border border-[#fed7aa] text-[#9a3412] text-[12px] font-extrabold"
-										>{longDate(h)}<button
+										>{longDate(h.date)} · {h.time}<button
 											type="button"
-											onclick={() => patch({ holidays: draft.holidays.filter((x) => x !== h) })}
-											aria-label="Batalkan libur {longDate(h)}"
+											onclick={() =>
+												patch({
+													holidays: draft.holidays.filter(
+														(x) => !(x.date === h.date && x.time === h.time)
+													)
+												})}
+											aria-label="Batalkan libur {longDate(h.date)} {h.time}"
 											class="w-6 h-6 rounded-full text-sm font-extrabold">×</button
 										></span
 									>
@@ -433,7 +468,7 @@
 						{/if}
 						<span class="text-[12px] leading-[1.45] text-[#4a4643]">
 							{draft.holidays.length
-								? 'Di tanggal libur, kajian ini tidak tampil di layar. Sesi lainnya tetap berjalan.'
+								? 'Sesi yang diliburkan tidak tampil di layar. Sesi lain dan kajian lain di tanggal yang sama tetap berjalan.'
 								: 'Misalnya saat pemateri berhalangan atau libur hari besar. Bisa juga diliburkan langsung dari daftar kajian.'}
 						</span>
 					</div>

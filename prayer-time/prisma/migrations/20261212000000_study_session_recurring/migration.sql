@@ -1,7 +1,7 @@
 -- M4 Kajian Rutin dan Non-rutin: kajian bisa sekali atau rutin mingguan.
 -- Kajian lama otomatis `type = 'once'` (default), kolom date/time dan datanya tidak berubah.
 -- Kajian rutin: `start_date`/`end_date` = rentang berlaku, sesi per minggu di study_session_slot,
--- tanggal libur di study_session_holiday.
+-- libur per sesi (kajian + tanggal + jam) di study_session_holiday.
 
 -- AlterTable
 ALTER TABLE "study_session" ADD COLUMN     "type" VARCHAR(10) NOT NULL DEFAULT 'once',
@@ -23,6 +23,7 @@ CREATE TABLE "study_session_holiday" (
     "id" BIGSERIAL NOT NULL,
     "study_session_id" BIGINT NOT NULL,
     "date" DATE NOT NULL,
+    "time" TIME(6) NOT NULL,
 
     CONSTRAINT "study_session_holiday_pkey" PRIMARY KEY ("id")
 );
@@ -31,7 +32,7 @@ CREATE TABLE "study_session_holiday" (
 CREATE INDEX "study_session_slot_study_session_id_idx" ON "study_session_slot"("study_session_id");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "study_session_holiday_study_session_id_date_key" ON "study_session_holiday"("study_session_id", "date");
+CREATE UNIQUE INDEX "study_session_holiday_study_session_id_date_time_key" ON "study_session_holiday"("study_session_id", "date", "time");
 
 -- AddForeignKey
 ALTER TABLE "study_session_slot" ADD CONSTRAINT "study_session_slot_study_session_id_fkey" FOREIGN KEY ("study_session_id") REFERENCES "study_session"("id") ON DELETE CASCADE ON UPDATE CASCADE;

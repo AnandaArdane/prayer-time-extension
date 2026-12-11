@@ -122,9 +122,12 @@
 				? await fetch(url, {
 						method: 'POST',
 						headers: { ...authHeader(), 'Content-Type': 'application/json' },
-						body: JSON.stringify({ date: s.date })
+						body: JSON.stringify({ date: s.date, time: s.time.substring(0, 5) })
 					})
-				: await fetch(`${url}?date=${s.date}`, { method: 'DELETE', headers: authHeader() });
+				: await fetch(`${url}?date=${s.date}&time=${s.time.substring(0, 5)}`, {
+						method: 'DELETE',
+						headers: authHeader()
+					});
 			if (res.ok) {
 				flash(
 					turnOff

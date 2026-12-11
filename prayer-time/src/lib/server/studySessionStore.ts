@@ -10,7 +10,7 @@ import type {
 
 export const sessionInclude = {
 	slots: { orderBy: [{ day_of_week: 'asc' }, { time: 'asc' }] },
-	holidays: { orderBy: { date: 'asc' } }
+	holidays: { orderBy: [{ date: 'asc' }, { time: 'asc' }] }
 } satisfies Prisma.study_sessionInclude;
 
 type Row = Prisma.study_sessionGetPayload<{ include: typeof sessionInclude }>;
@@ -32,7 +32,7 @@ export function toRule(row: Row): SessionRule {
 			day_of_week: s.day_of_week,
 			time: hms(s.time).substring(0, 5)
 		})),
-		holidays: row.holidays.map((h) => ymd(h.date)),
+		holidays: row.holidays.map((h) => ({ date: ymd(h.date), time: hms(h.time).substring(0, 5) })),
 		url: row.has_image ? `/api/study-sessions/${row.id}/file` : null
 	};
 }
@@ -110,7 +110,11 @@ export function writeChildren(
 				}))
 			}),
 			tx.study_session_holiday.createMany({
-				data: value.holidays.map((d) => ({ study_session_id: id, date: toDate(d) }))
+				data: value.holidays.map((h) => ({
+					study_session_id: id,
+					date: toDate(h.date),
+					time: toTime(h.time)
+				}))
 			})
 		])
 	);

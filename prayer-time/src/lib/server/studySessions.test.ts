@@ -45,13 +45,39 @@ describe('expandSession', () => {
 	});
 
 	it('menandai tanggal libur dengan is_holiday, sesi lain tetap jalan', () => {
-		const rule = { ...base, holidays: ['2027-01-09'] };
+		const rule = { ...base, holidays: [{ date: '2027-01-09', time: '18:30' }] };
 		const out = expandSessions([rule], '2027-01-01', '2027-01-14');
 		expect(out.map((o) => [o.date, o.is_holiday])).toEqual([
 			['2027-01-02', false],
 			['2027-01-06', false],
 			['2027-01-09', true],
 			['2027-01-13', false]
+		]);
+	});
+
+	it('libur hanya berlaku untuk sesinya: sesi lain di tanggal sama tetap jalan', () => {
+		const rule: SessionRule = {
+			...base,
+			slots: [
+				{ day_of_week: 6, time: '09:00' },
+				{ day_of_week: 6, time: '18:30' }
+			],
+			holidays: [{ date: '2027-01-02', time: '18:30' }]
+		};
+		const out = expandSessions([rule], '2027-01-02', '2027-01-02');
+		expect(out.map((o) => [o.time, o.is_holiday])).toEqual([
+			['09:00:00', false],
+			['18:30:00', true]
+		]);
+	});
+
+	it('libur satu kajian tidak meliburkan kajian lain di tanggal dan jam yang sama', () => {
+		const other: SessionRule = { ...base, id: 2, title: 'Kajian lain', holidays: [] };
+		const libur: SessionRule = { ...base, holidays: [{ date: '2027-01-02', time: '18:30' }] };
+		const out = expandSessions([libur, other], '2027-01-02', '2027-01-02');
+		expect(out.map((o) => [o.id, o.is_holiday])).toEqual([
+			[1, true],
+			[2, false]
 		]);
 	});
 
@@ -157,7 +183,12 @@ describe('normalizeSessionInput', () => {
 				{ day_of_week: 3, time: '18:30' },
 				{ day_of_week: 3, time: '18:30' }
 			],
-			holidays: ['2027-01-18', '2027-01-09', '2027-01-18']
+			holidays: [
+				{ date: '2027-01-18', time: '18:30' },
+				'2027-01-09',
+				{ date: '2027-01-18', time: '18:30:00' },
+				'2027-01-12' // Selasa, bukan hari sesi: diabaikan
+			]
 		});
 		expect(r).toMatchObject({
 			ok: true,
@@ -168,7 +199,10 @@ describe('normalizeSessionInput', () => {
 					{ day_of_week: 3, time: '18:30' },
 					{ day_of_week: 6, time: '18:30' }
 				],
-				holidays: ['2027-01-09', '2027-01-18']
+				holidays: [
+					{ date: '2027-01-09', time: '18:30' },
+					{ date: '2027-01-18', time: '18:30' }
+				]
 			}
 		});
 	});
