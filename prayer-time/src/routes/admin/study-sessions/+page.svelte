@@ -145,27 +145,6 @@
 		await fetchSessions();
 	}
 
-	async function duplicate(s: StudySessionItem) {
-		try {
-			const res = await fetch(`/api/study-sessions/${s.id}/duplicate`, {
-				method: 'POST',
-				headers: authHeader()
-			});
-			if (res.ok) {
-				const copy = await res.json();
-				tab = 'upcoming';
-				flash(`Disalin ke ${longDate(copy.date)}`);
-			} else {
-				const body = await res.json().catch(() => null);
-				flash(body?.message || 'Gagal menyalin kajian.');
-			}
-		} catch (e) {
-			console.error('Duplicate error', e);
-			flash('Gagal terhubung ke server.');
-		}
-		await fetchSessions();
-	}
-
 	async function confirmDelete() {
 		if (!deleteItem) return;
 		isDeleting = true;
@@ -460,30 +439,7 @@
 									><path d="M17 3a2.8 2.8 0 0 1 4 4L7.5 20.5 2 22l1.5-5.5z"></path></svg
 								>
 							</button>
-							{#if s.type === 'once'}
-								<button
-									type="button"
-									onclick={() => duplicate(s)}
-									aria-label="Salin {s.title} ke minggu depan"
-									title="Salin ke minggu depan"
-									class="{iconBtn} text-[#4a4643]"
-								>
-									<svg
-										aria-hidden="true"
-										width="18"
-										height="18"
-										viewBox="0 0 24 24"
-										fill="none"
-										stroke="currentColor"
-										stroke-width="2"
-										stroke-linecap="round"
-										stroke-linejoin="round"
-										><rect x="9" y="9" width="12" height="12" rx="2"></rect><path
-											d="M5 15V5a2 2 0 0 1 2-2h10"
-										></path></svg
-									>
-								</button>
-							{:else if s.date >= today}
+							{#if s.type === 'weekly' && s.date >= today}
 								<button
 									type="button"
 									onclick={() => toggleHoliday(s)}

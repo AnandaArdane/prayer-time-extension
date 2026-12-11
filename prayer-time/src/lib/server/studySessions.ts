@@ -255,10 +255,3 @@ export function normalizeSessionInput(
 		}
 	};
 }
-
-/** Tanggal salinan "ke minggu depan": +7 hari; kajian yang sudah lewat dipindah ke hari yang sama pekan ini/depan. */
-export function nextWeekDate(date: string, today: string): string {
-	if (date >= today) return addDays(date, 7);
-	const ahead = (dayOfWeek(date) - dayOfWeek(today) + 7) % 7;
-	return addDays(today, ahead === 0 ? 7 : ahead);
-}

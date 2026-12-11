@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import {
 	expandSession,
 	expandSessions,
-	nextWeekDate,
 	normalizeSessionInput,
 	slotsText,
 	type SessionRule
@@ -208,15 +207,8 @@ describe('normalizeSessionInput', () => {
 	});
 });
 
-describe('slotsText dan nextWeekDate', () => {
+describe('slotsText', () => {
 	it('menulis sesi rutin', () => {
 		expect(slotsText(base.slots)).toBe('Rabu 18:30, Sabtu 18:30');
-	});
-	it('salin ke minggu depan: +7 hari, atau hari yang sama berikutnya bila sudah lewat', () => {
-		expect(nextWeekDate('2027-01-05', '2027-01-01')).toBe('2027-01-12');
-		// Selasa 22 Des 2026 sudah lewat; hari ini Jumat 1 Jan 2027 -> Selasa 5 Jan
-		expect(nextWeekDate('2026-12-22', '2027-01-01')).toBe('2027-01-05');
-		// hari yang sama dengan hari ini tapi tanggal lewat -> +7
-		expect(nextWeekDate('2026-12-25', '2027-01-01')).toBe('2027-01-08');
 	});
 });
