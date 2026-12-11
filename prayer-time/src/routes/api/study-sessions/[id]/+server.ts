@@ -1,6 +1,15 @@
 import { prisma } from '$lib/server/prisma';
 import { storeFile, deleteFile, BUCKET_STUDY_SESSION } from '$lib/server/s3';
 import { authenticateRequest } from '$lib/server/auth';
+import { normalizeSessionInput } from '$lib/server/studySessions';
+import {
+	loadRule,
+	readDto,
+	ruleDto,
+	toDate,
+	toTime,
+	writeChildren
+} from '$lib/server/studySessionStore';
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 
@@ -21,118 +30,79 @@ function validateFile(file: File): string | null {
 	return null;
 }
 
-function formatTime(time: Date): string {
-	const hours = String(time.getUTCHours()).padStart(2, '0');
-	const minutes = String(time.getUTCMinutes()).padStart(2, '0');
-	const seconds = String(time.getUTCSeconds()).padStart(2, '0');
-	return `${hours}:${minutes}:${seconds}`;
-}
-
-function toDto(item: {
-	id: bigint;
-	place: string | null;
-	date: Date;
-	time: Date;
-	title: string;
-	has_image: boolean;
-}) {
-	return {
-		id: Number(item.id),
-		place: item.place,
-		date: item.date.toISOString().split('T')[0],
-		time: formatTime(item.time),
-		title: item.title,
-		url: item.has_image ? `/api/study-sessions/${item.id}/file` : null
-	};
+function parseId(raw: string): bigint | null {
+	try {
+		return BigInt(raw);
+	} catch {
+		return null;
+	}
 }
 
 export const PUT: RequestHandler = async ({ params, request }) => {
 	try {
 		await authenticateRequest(request);
 
-		let id: bigint;
-		try {
-			id = BigInt(params.id);
-		} catch {
-			return json({ message: 'Study session not found' }, { status: 404 });
-		}
-
-		const existing = await prisma.study_session.findUnique({ where: { id } });
-		if (!existing) {
+		const id = parseId(params.id);
+		const existing = id === null ? null : await loadRule(id);
+		if (id === null || !existing) {
 			return json({ message: 'Study session not found' }, { status: 404 });
 		}
 
 		const formData = await request.formData();
-		const studySessionRequestDtoRaw = formData.get('studySessionRequestDto');
-		if (!studySessionRequestDtoRaw) {
-			return json({ message: 'studySessionRequestDto is required' }, { status: 400 });
-		}
+		const parsed = await readDto(formData);
+		if (!parsed.ok) return json({ message: parsed.message }, { status: 400 });
+		const dto = parsed.dto;
 
-		let dtoString = '';
-		if (typeof studySessionRequestDtoRaw === 'string') {
-			dtoString = studySessionRequestDtoRaw;
-		} else if (
-			studySessionRequestDtoRaw &&
-			typeof studySessionRequestDtoRaw === 'object' &&
-			'text' in studySessionRequestDtoRaw
-		) {
-			dtoString = await (studySessionRequestDtoRaw as Blob).text();
-		}
+		// Field yang tidak dikirim memakai data lama (PUT parsial seperti sebelumnya).
+		const result = normalizeSessionInput({
+			title: dto.title ?? existing.title,
+			place: dto.place !== undefined ? dto.place : existing.place,
+			type: dto.type ?? existing.type,
+			date: dto.date ?? existing.date,
+			time: dto.time ?? existing.time,
+			start_date: dto.start_date !== undefined ? dto.start_date : existing.start_date,
+			end_date: dto.end_date !== undefined ? dto.end_date : existing.end_date,
+			slots: dto.slots !== undefined ? dto.slots : existing.slots,
+			holidays: dto.holidays !== undefined ? dto.holidays : existing.holidays
+		});
+		if (!result.ok) return json({ message: result.error }, { status: 400 });
+		const value = result.value;
 
-		let requestDto: { title?: string; place?: string; date?: string; time?: string };
-		try {
-			requestDto = JSON.parse(dtoString);
-		} catch {
-			return json({ message: 'Invalid studySessionRequestDto format' }, { status: 400 });
-		}
-
-		const { title, place, date, time } = requestDto;
 		const file = formData.get('file');
 		const hasNewFile = isFileUploaded(file);
-
-		if (hasNewFile && file) {
+		if (hasNewFile) {
 			const fileError = validateFile(file);
-			if (fileError) {
-				return json({ message: fileError }, { status: 400 });
-			}
+			if (fileError) return json({ message: fileError }, { status: 400 });
 		}
+		const removeImage = dto.remove_image === true && !hasNewFile;
+		const hasImage = hasNewFile ? true : removeImage ? false : existing.url !== null;
 
-		const hasImage = hasNewFile ? true : existing.has_image;
-
-		const updateData: {
-			title?: string;
-			place?: string | null;
-			date?: Date;
-			time?: Date;
-			has_image?: boolean;
-		} = {};
-
-		if (title !== undefined) updateData.title = title;
-		if (place !== undefined) updateData.place = place || null;
-		if (date !== undefined) updateData.date = new Date(`${date}T00:00:00.000Z`);
-		if (time !== undefined) {
-			const formattedTimeStr = time.length === 5 ? `${time}:00` : time;
-			updateData.time = new Date(`1970-01-01T${formattedTimeStr}Z`);
-		}
-		updateData.has_image = hasImage;
-
-		const updated = await prisma.study_session.update({
-			where: { id },
-			data: updateData
+		await prisma.$transaction(async (tx) => {
+			await tx.study_session.update({
+				where: { id },
+				data: {
+					title: value.title,
+					place: value.place,
+					date: toDate(value.date),
+					time: toTime(value.time),
+					has_image: hasImage,
+					type: value.type,
+					start_date: value.start_date ? toDate(value.start_date) : null,
+					end_date: value.end_date ? toDate(value.end_date) : null
+				}
+			});
+			await writeChildren(tx, id, value);
 		});
 
-		if (hasNewFile && isFileUploaded(file)) {
+		if (hasNewFile) {
 			const buffer = Buffer.from(await file.arrayBuffer());
-			await storeFile(
-				BUCKET_STUDY_SESSION,
-				id.toString(),
-				buffer,
-				file.name,
-				file.type
-			);
+			await storeFile(BUCKET_STUDY_SESSION, id.toString(), buffer, file.name, file.type);
+		} else if (removeImage && existing.url) {
+			await deleteFile(BUCKET_STUDY_SESSION, id.toString());
 		}
 
-		return json(toDto(updated));
+		const updated = await loadRule(id);
+		return json(updated ? ruleDto(updated) : { id: Number(id) });
 	} catch (err: any) {
 		if (err?.status) {
 			return json({ message: err.body?.message || err.message }, { status: err.status });
@@ -146,18 +116,13 @@ export const DELETE: RequestHandler = async ({ params, request }) => {
 	try {
 		await authenticateRequest(request);
 
-		let id: bigint;
-		try {
-			id = BigInt(params.id);
-		} catch {
+		const id = parseId(params.id);
+		const existing = id === null ? null : await prisma.study_session.findUnique({ where: { id } });
+		if (id === null || !existing) {
 			return json({ message: 'Study session not found' }, { status: 404 });
 		}
 
-		const existing = await prisma.study_session.findUnique({ where: { id } });
-		if (!existing) {
-			return json({ message: 'Study session not found' }, { status: 404 });
-		}
-
+		// Sesi dan tanggal libur ikut terhapus (ON DELETE CASCADE).
 		await prisma.study_session.delete({ where: { id } });
 		if (existing.has_image) {
 			await deleteFile(BUCKET_STUDY_SESSION, id.toString());

@@ -21,9 +21,10 @@ export function setContentStats(items: Pick<Content, 'status'>[]) {
 	adminStats.live = items.filter((c) => c.status === 'live').length;
 }
 
-export function setSessionStats(items: { date: string }[]) {
+/** Sesi mendatang yang tampil di layar (sesi libur tidak dihitung). */
+export function setSessionStats(items: { date: string; is_holiday?: boolean }[]) {
 	const today = todayWib();
-	adminStats.upcomingSessions = items.filter((s) => s.date >= today).length;
+	adminStats.upcomingSessions = items.filter((s) => s.date >= today && !s.is_holiday).length;
 }
 
 export async function refreshAdminStats() {

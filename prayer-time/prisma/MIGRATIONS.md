@@ -26,11 +26,12 @@ Backup database dulu sebelum menjalankan di produksi.
 
 ## Daftar migrasi
 
-| Migrasi | Isi |
-| --- | --- |
-| `0_init` | Baseline: `admin_user`, `content`, `study_session` seperti di produksi. |
-| `20261210000000_content_schedule` | M1 Waktu Tayang Konten: 11 kolom jadwal di `content`, tabel `content_image` (grup gambar). Konten lama otomatis `schedule_mode = always`, `duration_seconds = 6`, dan file lamanya (key = id konten) jadi satu baris `content_image`. |
-| `20261211000000_content_priority` | M3 Prioritas: kolom `is_priority` (boolean, default `false`) di `content`. Konten lama otomatis bukan prioritas. |
+| Migrasi                                  | Isi                                                                                                                                                                                                                                                                                                                                                                     |
+| ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `0_init`                                 | Baseline: `admin_user`, `content`, `study_session` seperti di produksi.                                                                                                                                                                                                                                                                                                 |
+| `20261210000000_content_schedule`        | M1 Waktu Tayang Konten: 11 kolom jadwal di `content`, tabel `content_image` (grup gambar). Konten lama otomatis `schedule_mode = always`, `duration_seconds = 6`, dan file lamanya (key = id konten) jadi satu baris `content_image`.                                                                                                                                   |
+| `20261211000000_content_priority`        | M3 Prioritas: kolom `is_priority` (boolean, default `false`) di `content`. Konten lama otomatis bukan prioritas.                                                                                                                                                                                                                                                        |
+| `20261212000000_study_session_recurring` | M4 Kajian rutin: kolom `type` (`once`/`weekly`, default `once`), `start_date`, `end_date` di `study_session`; tabel `study_session_slot` (hari + jam per sesi) dan `study_session_holiday` (libur per sesi, unik per kajian+tanggal+jam). Kajian lama otomatis `type = once`, datanya tidak berubah. Hanya menambah kolom/tabel, aman dijalankan sebelum kode baru dideploy. |
 
 ## Menambah migrasi baru
 

@@ -1,487 +1,504 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { fade, fly } from 'svelte/transition';
 	import { getCookie } from '$lib/utils';
+	import StudySessionForm from '$lib/components/admin/StudySessionForm.svelte';
+	import ConfirmDialog from '$lib/components/admin/ConfirmDialog.svelte';
+	import Toast from '$lib/components/admin/Toast.svelte';
+	import { setSessionStats } from '$lib/adminStats.svelte';
+	import {
+		DAYS,
+		GROUP_ORDER,
+		addDays,
+		groupOf,
+		longDate,
+		relDay,
+		slotsText,
+		todayWib,
+		wday,
+		type StudySessionItem
+	} from '$lib/studySessions';
 
-	interface StudySession {
-		id: number;
-		title: string;
-		place: string;
-		date: string;
-		time: string;
-		url?: string;
+	const MONTHS = [
+		'Jan',
+		'Feb',
+		'Mar',
+		'Apr',
+		'Mei',
+		'Jun',
+		'Jul',
+		'Agu',
+		'Sep',
+		'Okt',
+		'Nov',
+		'Des'
+	];
+
+	let today = $state(todayWib());
+	let sessions = $state<StudySessionItem[]>([]);
+	let isLoading = $state(true);
+	let loadError = $state('');
+	let tab = $state<'upcoming' | 'past'>('upcoming');
+	let query = $state('');
+	let drawerOpen = $state(false);
+	let editingItem = $state<StudySessionItem | null>(null);
+	let deleteItem = $state<StudySessionItem | null>(null);
+	let isDeleting = $state(false);
+	let toast = $state('');
+	let toastTimer: ReturnType<typeof setTimeout>;
+
+	const upcoming = $derived(sessions.filter((s) => s.date >= today));
+	const past = $derived(sessions.filter((s) => s.date < today && !s.is_holiday).reverse());
+	const nextSession = $derived(upcoming.find((s) => !s.is_holiday));
+	const q = $derived(query.trim().toLowerCase());
+	const shown = $derived(
+		(tab === 'upcoming' ? upcoming : past).filter(
+			(s) => !q || `${s.title} ${s.place ?? ''}`.toLowerCase().includes(q)
+		)
+	);
+	const groups = $derived(
+		(tab === 'upcoming' ? [...GROUP_ORDER] : ['Sudah lewat'])
+			.map((label) => ({ label, items: shown.filter((s) => groupOf(s.date, today) === label) }))
+			.filter((g) => g.items.length > 0)
+	);
+	// Tempat yang pernah dipakai, untuk pilihan cepat di form.
+	const places = $derived([
+		...new Set(sessions.map((s) => s.place).filter((p): p is string => !!p))
+	]);
+
+	const keyOf = (s: StudySessionItem) => `${s.id}-${s.date}-${s.time}`;
+
+	function flash(msg: string) {
+		toast = msg;
+		clearTimeout(toastTimer);
+		toastTimer = setTimeout(() => (toast = ''), 2400);
 	}
 
-	let studySessions = $state<StudySession[]>([]);
-	let isLoading = $state(true);
-	let isModalOpen = $state(false);
-	let isDeleteModalOpen = $state(false);
-	let idToDelete = $state<number | null>(null);
-	let isEditing = $state(false);
-	let isSubmitting = $state(false);
-	let searchTerm = $state('');
-
-	// Form state
-	let currentItem = $state<Partial<StudySession>>({
-		id: undefined,
-		title: '',
-		place: '',
-		date: '',
-		time: ''
-	});
-	let selectedFile = $state<File | null>(null);
-	let imagePreview = $state<string | null>(null);
-
-	const filteredSessions = $derived(
-		studySessions.filter((item) => item.title.toLowerCase().includes(searchTerm.toLowerCase()))
-	);
-
 	async function fetchSessions() {
-		isLoading = true;
+		today = todayWib();
+		isLoading = sessions.length === 0;
+		loadError = '';
 		try {
-			const res = await fetch('/api/study-sessions');
+			const res = await fetch(
+				`/api/study-sessions?from=${addDays(today, -30)}&to=${addDays(today, 42)}`
+			);
 			if (res.ok) {
-				studySessions = await res.json();
+				sessions = await res.json();
+				setSessionStats(sessions);
+			} else {
+				loadError = `Gagal memuat kajian (${res.status}).`;
 			}
 		} catch (e) {
 			console.error('Failed to fetch study sessions', e);
+			loadError = 'Gagal terhubung ke server.';
 		} finally {
 			isLoading = false;
 		}
 	}
 
-	function openAddModal() {
-		isEditing = false;
-		currentItem = { title: '', place: '', date: '', time: '' };
-		selectedFile = null;
-		imagePreview = null;
-		isModalOpen = true;
+	function openCreate() {
+		editingItem = null;
+		drawerOpen = true;
 	}
 
-	function openEditModal(item: StudySession) {
-		isEditing = true;
-		currentItem = { ...item };
-		selectedFile = null;
-		imagePreview = item.url ? item.url : null;
-		isModalOpen = true;
+	function openEdit(item: StudySessionItem) {
+		editingItem = item;
+		drawerOpen = true;
 	}
 
-	function handleFileChange(e: Event) {
-		const target = e.target as HTMLInputElement;
-		if (target.files && target.files.length > 0) {
-			selectedFile = target.files[0];
-			const reader = new FileReader();
-			reader.onloadend = () => {
-				imagePreview = reader.result as string;
-			};
-			reader.readAsDataURL(selectedFile);
-		}
+	async function handleSaved(message: string) {
+		drawerOpen = false;
+		tab = 'upcoming';
+		flash(message);
+		await fetchSessions();
 	}
 
-	async function handleSave() {
-		if (!currentItem.title?.trim()) return;
-		isSubmitting = true;
+	const authHeader = () => ({ Authorization: `Bearer ${getCookie('jwt')}` });
 
-		const url = isEditing
-			? `/api/study-sessions/${currentItem.id}`
-			: '/api/study-sessions';
-
-		const method = isEditing ? 'PUT' : 'POST';
-
-		const formData = new FormData();
-		formData.append(
-			'studySessionRequestDto',
-			new Blob(
-				[
-					JSON.stringify({
-						title: currentItem.title,
-						place: currentItem.place,
-						date: currentItem.date,
-						time: currentItem.time
-							? currentItem.time.length === 5
-								? currentItem.time + ':00'
-								: currentItem.time
-							: ''
-					})
-				],
-				{ type: 'application/json' }
-			)
-		);
-
-		if (selectedFile) {
-			formData.append('file', selectedFile);
-		}
-
+	async function toggleHoliday(s: StudySessionItem) {
+		const turnOff = !s.is_holiday;
+		const url = `/api/study-sessions/${s.id}/holidays`;
 		try {
-			const res = await fetch(url, {
-				method,
-				headers: {
-					Authorization: `Bearer ${getCookie('jwt')}`
-				},
-				body: formData
-			});
-
+			const res = turnOff
+				? await fetch(url, {
+						method: 'POST',
+						headers: { ...authHeader(), 'Content-Type': 'application/json' },
+						body: JSON.stringify({ date: s.date, time: s.time.substring(0, 5) })
+					})
+				: await fetch(`${url}?date=${s.date}&time=${s.time.substring(0, 5)}`, {
+						method: 'DELETE',
+						headers: authHeader()
+					});
 			if (res.ok) {
-				await fetchSessions();
-				isModalOpen = false;
+				flash(
+					turnOff
+						? `${longDate(s.date)} diliburkan, tidak tampil di layar`
+						: `Libur dibatalkan, ${longDate(s.date)} tampil lagi di layar`
+				);
 			} else {
-				const err = await res.text();
-				alert('Gagal menyimpan: ' + err);
+				const body = await res.json().catch(() => null);
+				flash(body?.message || 'Gagal mengubah libur.');
 			}
 		} catch (e) {
-			console.error('Submit error', e);
-			alert('Terjadi kesalahan saat menyimpan data.');
-		} finally {
-			isSubmitting = false;
+			console.error('Toggle holiday error', e);
+			flash('Gagal terhubung ke server.');
 		}
-	}
-
-	function askToDelete(id: number) {
-		idToDelete = id;
-		isDeleteModalOpen = true;
-	}
-
-	function closeDeleteModal() {
-		idToDelete = null;
-		isDeleteModalOpen = false;
+		await fetchSessions();
 	}
 
 	async function confirmDelete() {
-		if (idToDelete === null) return;
-
+		if (!deleteItem) return;
+		isDeleting = true;
 		try {
-			const res = await fetch(`/api/study-sessions/${idToDelete}`, {
+			const res = await fetch(`/api/study-sessions/${deleteItem.id}`, {
 				method: 'DELETE',
-				headers: {
-					Authorization: `Bearer ${getCookie('jwt')}`
-				}
+				headers: authHeader()
 			});
 			if (res.ok) {
-				studySessions = studySessions.filter((c) => c.id !== idToDelete);
-				closeDeleteModal();
+				deleteItem = null;
+				flash('Kajian dihapus');
+				await fetchSessions();
 			} else {
-				const err = await res.text();
-				alert('Gagal menghapus jadwal: ' + err);
+				const body = await res.json().catch(() => null);
+				flash(body?.message || 'Gagal menghapus kajian.');
 			}
 		} catch (e) {
 			console.error('Delete error', e);
-			alert('Terjadi kesalahan saat menghapus data.');
+			flash('Gagal terhubung ke server.');
+		} finally {
+			isDeleting = false;
 		}
 	}
 
-	onMount(fetchSessions);
+	const deleteBody = $derived(
+		deleteItem
+			? deleteItem.type === 'weekly'
+				? `"${deleteItem.title}" adalah kajian rutin (${slotsText(deleteItem.slots)}). Semua sesinya akan dihapus. Untuk satu tanggal saja, pakai Liburkan.`
+				: `"${deleteItem.title}" akan dihapus dan tidak tampil lagi di layar. Tindakan ini tidak dapat dibatalkan.`
+			: ''
+	);
 
-	const icons = {
-		Search: `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#9ca3af" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>`,
-		Plus: `<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></svg>`,
-		Image: `<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg>`,
-		Upload: `<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" x2="12" y1="3" y2="15"/></svg>`,
-		UploadGray: `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" class="mb-2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" x2="12" y1="3" y2="15"/></svg>`,
-		XCircle: `<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/></svg>`,
-		Edit2: `<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/></svg>`,
-		Trash2: `<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><line x1="10" x2="10" y1="11" y2="17"/><line x1="14" x2="14" y1="11" y2="17"/></svg>`,
-		EmptyStateImage: `<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="#e5e7eb" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" class="mx-auto mb-3"><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg>`,
-		Trash2Large: `<svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><line x1="10" x2="10" y1="11" y2="17"/><line x1="14" x2="14" y1="11" y2="17"/></svg>`,
-		Calendar: `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="4" rx="2" ry="2"/><line x1="16" x2="16" y1="2" y2="6"/><line x1="8" x2="8" y1="2" y2="6"/><line x1="3" x2="21" y1="10" y2="10"/></svg>`,
-		Clock: `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>`,
-		MapPinSmall: `<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>`
-	};
-
-	function formatDate(dateStr: string) {
-		const options: Intl.DateTimeFormatOptions = {
-			weekday: 'long',
-			day: 'numeric',
-			month: 'long',
-			year: 'numeric'
+	onMount(() => {
+		fetchSessions();
+		// "Hari ini" dan daftar mendatang bergantung pada tanggal; segarkan tiap menit.
+		const timer = setInterval(fetchSessions, 60_000);
+		return () => {
+			clearInterval(timer);
+			clearTimeout(toastTimer);
 		};
-		return new Date(dateStr).toLocaleDateString('id-ID', options);
-	}
+	});
+
+	const monthOf = (v: string) => MONTHS[Number(v.slice(5, 7)) - 1];
+	const iconBtn = 'w-11 h-11 rounded-xl flex items-center justify-center bg-transparent';
 </script>
 
 <svelte:head>
-	<title>Prayertime CMS - Manajemen Jadwal Kajian</title>
+	<title>Jadwal kajian · Panel Takmir</title>
 </svelte:head>
 
-<!-- Search & Add Action -->
-<section class="flex flex-col md:flex-row gap-3 mb-8">
-	<div
-		class="flex-1 bg-white p-0.5 rounded-2xl shadow-sm border border-gray-100 flex items-center px-4 focus-within:ring-2 ring-[#D1C7BD]/30 transition-all"
-	>
-		{@html icons.Search}
-		<input
-			type="text"
-			placeholder="Cari judul kajian..."
-			class="w-full p-3 outline-none bg-transparent text-sm font-medium"
-			bind:value={searchTerm}
-		/>
-	</div>
-	<button
-		onclick={openAddModal}
-		class="bg-[#D1C7BD] hover:bg-[#C4B9AF] text-[#4A433D] px-6 py-3 rounded-2xl font-black text-[10px] uppercase tracking-wider transition-all shadow-sm active:scale-95 flex items-center justify-center gap-2"
-	>
-		{@html icons.Plus}
-		TAMBAH JADWAL
-	</button>
-</section>
-
-<!-- List -->
-{#if isLoading}
-	<div class="flex flex-col items-center justify-center py-20">
-		<div
-			class="w-10 h-10 border-4 border-[#D1C7BD]/20 border-t-[#D1C7BD] rounded-full animate-spin"
-		></div>
-		<p class="mt-4 text-[9px] font-black text-gray-400 uppercase tracking-widest">Memuat Data...</p>
-	</div>
-{:else if filteredSessions.length === 0}
-	<div class="text-center py-16 bg-white/50 rounded-[2rem] border-2 border-dashed border-gray-200">
-		{@html icons.EmptyStateImage}
-		<p class="text-gray-400 font-black uppercase tracking-[0.2em] text-[10px]">
-			Belum ada jadwal kajian tersedia
-		</p>
-	</div>
-{:else}
-	<div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-		{#each filteredSessions as item (item.id)}
-			<div
-				class="bg-white rounded-[1.5rem] p-5 shadow-sm border border-gray-50 flex flex-col md:flex-row gap-4 hover:shadow-md transition-all group relative"
-				in:fade
+<div class="flex flex-col gap-6">
+	<header class="flex flex-wrap justify-between items-end gap-4">
+		<div class="flex flex-col gap-1.5">
+			<span class="text-[12px] font-bold uppercase tracking-[0.12em] text-[#6b655e]"
+				>Jadwal kajian</span
 			>
-				<div class="w-16 h-16 md:w-20 md:h-20 bg-[#F8F9FA] rounded-xl flex flex-col items-center justify-center text-gray-300 border border-dashed border-gray-200 relative overflow-hidden shrink-0">
-					{#if item.url}
-						<img
-							src={item.url}
-							alt={item.title}
-							class="w-full h-full object-cover"
-						/>
-					{:else}
-						{@html icons.Image}
-						<span class="text-[7px] font-black mt-1 uppercase tracking-tighter text-gray-400">IMAGE</span>
-					{/if}
-				</div>
-				<div class="flex-1 min-w-0">
-					<div class="flex justify-between items-start">
-						<div class="flex-1 pr-10">
-							<div class="flex items-center gap-2 mb-1">
-								<span class="text-[9px] text-gray-300 font-bold tracking-widest uppercase">ID: {item.id}</span>
-							</div>
-							<h3 class="font-bold text-[#2D2D2D] text-lg leading-tight mb-2">
-								{item.title}
-							</h3>
-						</div>
-						<div class="flex gap-1 absolute top-4 right-4">
-							<button
-								onclick={() => openEditModal(item)}
-								class="p-2 rounded-lg text-gray-300 hover:bg-[#D1C7BD]/20 hover:text-[#8E8378]"
-							>
-								{@html icons.Edit2}
-							</button>
-							<button
-								onclick={() => askToDelete(item.id)}
-								class="p-2 rounded-lg text-gray-300 hover:bg-red-50 hover:text-red-400"
-							>
-								{@html icons.Trash2}
-							</button>
-						</div>
-					</div>
-
-					<div class="space-y-2 pt-2 border-t border-gray-50">
-					<div class="flex items-center gap-2 text-gray-500">
-						{@html icons.Calendar}
-						<span class="text-xs font-medium">{formatDate(item.date)}</span>
-					</div>
-					<div class="flex items-center gap-2 text-gray-500">
-						{@html icons.Clock}
-						<span class="text-xs font-medium">{item.time.substring(0, 5)} WIB</span>
-					</div>
-					<div class="flex items-center gap-2 text-gray-500">
-						{@html icons.MapPinSmall}
-						<span class="text-xs font-medium">{item.place || 'Masjid Al-Barkah'}</span>
-					</div>
-				</div>
-				</div>
-			</div>
-		{/each}
-	</div>
-{/if}
-
-<!-- Modal -->
-{#if isModalOpen}
-	<div
-		class="fixed inset-0 bg-[#2D2D2D]/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 transition-all"
-		transition:fade
-	>
-		<div
-			class="bg-white w-full max-w-md rounded-[2rem] p-8 shadow-2xl overflow-hidden"
-			in:fly={{ y: 20 }}
-		>
-			<div class="flex justify-between items-center mb-6">
-				<div>
-					<h2 class="text-xl font-black text-[#2D2D2D] uppercase italic tracking-tighter">
-						{isEditing ? 'Edit Jadwal' : 'Tambah Jadwal'}
-					</h2>
-				</div>
-				<button
-					onclick={() => (isModalOpen = false)}
-					class="bg-gray-50 p-1.5 rounded-full text-gray-400 hover:text-black"
-				>
-					{@html icons.XCircle}
-				</button>
-			</div>
-
-			<div class="space-y-4">
-				<!-- Image Input -->
-				<div>
-					<label
-						for="fileInput"
-						class="block text-[10px] font-black text-gray-400 uppercase tracking-widest mb-2"
-					>Poster Kajian (Opsional)</label>
-					<div
-						role="button"
-						tabindex="0"
-						onclick={() => document.getElementById('fileInput')?.click()}
-						onkeydown={(e) => e.key === 'Enter' && document.getElementById('fileInput')?.click()}
-						class="relative group cursor-pointer"
-					>
-						{#if imagePreview}
-							<div class="w-full h-48 bg-[#F8F9FA] rounded-2xl overflow-hidden border-2 border-gray-100 relative flex items-center justify-center">
-								<img src={imagePreview} class="w-full h-full object-contain" alt="Preview" />
-								<div class="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-all">
-									{@html icons.Upload}
-								</div>
-							</div>
-						{:else}
-							<div class="w-full h-48 bg-[#F8F9FA] rounded-2xl border-2 border-dashed border-gray-200 flex flex-col items-center justify-center text-gray-400 hover:bg-[#F1F3F4]">
-								{@html icons.UploadGray}
-								<span class="text-[9px] font-black uppercase tracking-widest text-center px-4">Klik untuk unggah</span>
-							</div>
-						{/if}
-					</div>
-					<input type="file" id="fileInput" hidden accept="image/*" onchange={handleFileChange} />
-				</div>
-
-				<!-- Judul Input -->
-				<div>
-					<label
-						for="titleInput"
-						class="block text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1.5"
-						>Judul Kajian</label
-					>
-					<input
-						type="text"
-						id="titleInput"
-						class="w-full bg-[#F8F9FA] p-3.5 rounded-xl outline-none border-2 border-transparent focus:border-[#D1C7BD] transition-all font-bold text-sm"
-						placeholder="Contoh: Kitab Bulughul Maram..."
-						bind:value={currentItem.title}
-					/>
-				</div>
-
-				<!-- Tempat Input -->
-				<div>
-					<label
-						for="placeInput"
-						class="block text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1.5"
-						>Tempat / Lokasi</label
-					>
-					<input
-						type="text"
-						id="placeInput"
-						class="w-full bg-[#F8F9FA] p-3.5 rounded-xl outline-none border-2 border-transparent focus:border-[#D1C7BD] transition-all font-bold text-sm"
-						placeholder="Contoh: Ruang Utama Masjid..."
-						bind:value={currentItem.place}
-					/>
-				</div>
-
-				<div class="grid grid-cols-2 gap-4">
-					<!-- Tanggal Input -->
-					<div>
-						<label
-							for="dateInput"
-							class="block text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1.5"
-							>Tanggal</label
-						>
-						<input
-							type="date"
-							id="dateInput"
-							class="w-full bg-[#F8F9FA] p-3.5 rounded-xl outline-none border-2 border-transparent focus:border-[#D1C7BD] transition-all font-bold text-sm"
-							bind:value={currentItem.date}
-						/>
-					</div>
-
-					<!-- Waktu Input -->
-					<div>
-						<label
-							for="timeInput"
-							class="block text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1.5"
-							>Waktu (WIB)</label
-						>
-						<input
-							type="time"
-							id="timeInput"
-							class="w-full bg-[#F8F9FA] p-3.5 rounded-xl outline-none border-2 border-transparent focus:border-[#D1C7BD] transition-all font-bold text-sm"
-							bind:value={currentItem.time}
-						/>
-					</div>
-				</div>
-
-				<!-- Buttons -->
-				<div class="flex gap-3 pt-4">
-					<button
-						onclick={() => (isModalOpen = false)}
-						class="flex-1 p-4 rounded-xl font-black text-gray-400 hover:bg-gray-100 uppercase text-[9px] tracking-widest"
-					>
-						Batal
-					</button>
-					<button
-						onclick={handleSave}
-						disabled={isSubmitting}
-						class="flex-1 p-4 rounded-xl font-black bg-[#D1C7BD] text-[#4A433D] hover:bg-[#C4B9AF] uppercase text-[9px] tracking-widest shadow-lg shadow-[#D1C7BD]/10 disabled:opacity-50"
-					>
-						{isSubmitting ? 'Proses...' : isEditing ? 'Update' : 'Simpan'}
-					</button>
-				</div>
-			</div>
-		</div>
-	</div>
-{/if}
-
-<!-- Delete Confirmation Modal -->
-{#if isDeleteModalOpen}
-	<div
-		class="fixed inset-0 bg-[#2D2D2D]/60 backdrop-blur-sm z-[60] flex items-center justify-center p-4 transition-all"
-		transition:fade
-	>
-		<div
-			class="bg-white w-full max-w-xs rounded-[2rem] p-8 shadow-2xl text-center"
-			in:fly={{ y: 20 }}
-		>
-			<div
-				class="w-16 h-16 bg-red-50 text-red-500 rounded-full flex items-center justify-center mx-auto mb-4"
-			>
-				{@html icons.Trash2Large}
-			</div>
-			<h3
-				class="text-lg font-black text-[#2D2D2D] uppercase italic tracking-tighter leading-none mb-1"
-			>
-				Hapus Jadwal?
-			</h3>
-			<p class="text-[10px] text-gray-400 font-bold uppercase tracking-widest mb-6">
-				Tindakan ini tidak dapat dibatalkan
+			<h1 class="m-0 text-[30px] font-extrabold tracking-[-0.03em] text-[#3a3533]">
+				Kajian yang akan datang
+			</h1>
+			<p class="m-0 text-[14px] text-[#6b655e]">
+				Kajian mulai hari ini tampil di baris "Jadwal Kajian Terdekat" layar utama.
 			</p>
+		</div>
+		<button
+			type="button"
+			onclick={openCreate}
+			class="flex items-center gap-2 h-12 px-5 border-none rounded-[14px] bg-[#4a4643] text-white text-[14px] font-bold shadow-[0_8px_20px_-4px_rgba(0,0,0,0.12)]"
+		>
+			<svg
+				aria-hidden="true"
+				width="16"
+				height="16"
+				viewBox="0 0 24 24"
+				fill="none"
+				stroke="currentColor"
+				stroke-width="2.5"
+				stroke-linecap="round"><path d="M12 5v14M5 12h14"></path></svg
+			>
+			Tambah kajian
+		</button>
+	</header>
 
-			<div class="flex flex-col gap-2">
-				<button
-					onclick={confirmDelete}
-					class="w-full p-4 rounded-xl font-black bg-red-500 text-white hover:bg-red-600 uppercase text-[9px] tracking-widest shadow-lg shadow-red-500/20 transition-all active:scale-95"
+	{#if tab === 'upcoming' && nextSession && !q}
+		<section
+			aria-label="Kajian terdekat"
+			class="flex flex-wrap items-stretch rounded-[28px] overflow-hidden bg-[#4a4643] text-[#f7f6f3] shadow-[0_25px_50px_-12px_rgba(0,0,0,0.18)]"
+		>
+			<div class="flex-[1_1_320px] box-border px-7 py-6 flex flex-col gap-2.5">
+				<span
+					class="flex items-center gap-2 text-[12px] font-bold uppercase tracking-[0.12em] text-[#ded9d1]"
 				>
-					Ya, Hapus Sekarang
-				</button>
-				<button
-					onclick={closeDeleteModal}
-					class="w-full p-4 rounded-xl font-black text-gray-400 hover:bg-gray-100 uppercase text-[9px] tracking-widest transition-all"
-				>
-					Kembali
-				</button>
+					<span class="w-2 h-2 rounded-full bg-[#f87171]"></span>
+					Kajian terdekat · {relDay(nextSession.date, today)}
+				</span>
+				<h2 class="m-0 text-[26px] font-extrabold tracking-[-0.02em]">{nextSession.title}</h2>
+				<div class="flex flex-wrap gap-x-5 gap-y-2 text-[14px] text-[#ded9d1]">
+					<span>{longDate(nextSession.date)}</span>
+					<span>{nextSession.time.substring(0, 5)} WIB</span>
+					<span>{nextSession.place || 'Tempat belum diisi'}</span>
+				</div>
+				<div class="flex gap-2 mt-1.5">
+					<button
+						type="button"
+						onclick={() => openEdit(nextSession)}
+						class="h-10 px-4 rounded-xl bg-[#ded9d1] text-[#3a3533] text-[13px] font-extrabold"
+						>Ubah kajian</button
+					>
+				</div>
 			</div>
+			<div
+				class="flex-[0_1_240px] min-h-[180px] flex items-center justify-center text-[13px] font-bold {nextSession.url
+					? ''
+					: 'bg-[#3a3533] text-[#ded9d1]'}"
+			>
+				{#if nextSession.url}
+					<img
+						src={nextSession.url}
+						alt="Poster {nextSession.title}"
+						class="w-full h-full object-cover"
+					/>
+				{:else}
+					Tanpa poster
+				{/if}
+			</div>
+		</section>
+	{/if}
+
+	<div class="flex flex-wrap gap-3 items-center">
+		<div class="grid grid-cols-2 gap-1 p-1 rounded-[14px] bg-white border border-[#e5e2dd]">
+			{#each [{ key: 'upcoming', label: `Mendatang (${upcoming.length})` }, { key: 'past', label: `Sudah lewat (${past.length})` }] as t (t.key)}
+				<button
+					type="button"
+					aria-pressed={tab === t.key}
+					onclick={() => (tab = t.key as 'upcoming' | 'past')}
+					class="h-[38px] px-4 rounded-[10px] text-[13px] {tab === t.key
+						? 'bg-[#4a4643] text-white font-extrabold'
+						: 'bg-transparent text-[#4a4643] font-semibold'}">{t.label}</button
+				>
+			{/each}
+		</div>
+		<div
+			class="flex-[1_1_240px] flex items-center gap-2.5 h-[46px] px-4 bg-white rounded-[14px] border border-[#e5e2dd] text-[#6b655e]"
+		>
+			<svg
+				aria-hidden="true"
+				width="16"
+				height="16"
+				viewBox="0 0 24 24"
+				fill="none"
+				stroke="currentColor"
+				stroke-width="2"
+				stroke-linecap="round"
+				><circle cx="11" cy="11" r="7"></circle><path d="M21 21l-4.3-4.3"></path></svg
+			>
+			<label for="cari-kajian" class="sr-only">Cari kajian</label>
+			<input
+				id="cari-kajian"
+				type="text"
+				placeholder="Cari judul atau tempat"
+				bind:value={query}
+				class="flex-1 min-w-0 border-none outline-none bg-transparent text-[14px] font-medium text-[#3a3533] placeholder:text-[#757575]"
+			/>
 		</div>
 	</div>
+
+	{#if loadError}
+		<p
+			role="alert"
+			class="m-0 text-[13px] font-bold text-[#b33d3d] bg-[#fbebeb] rounded-[14px] px-4 py-3"
+		>
+			{loadError}
+		</p>
+	{/if}
+
+	{#if isLoading}
+		<div class="flex flex-col items-center justify-center py-20 gap-4">
+			<div
+				class="w-10 h-10 border-4 border-[#ded9d1] border-t-[#4a4643] rounded-full animate-spin"
+			></div>
+			<span class="text-[13px] font-semibold text-[#6b655e]">Memuat kajian...</span>
+		</div>
+	{:else if groups.length === 0}
+		<div
+			class="px-6 py-12 rounded-3xl border-2 border-dashed border-[#ded9d1] bg-white flex flex-col items-center gap-2 text-center"
+		>
+			<span class="text-[16px] font-extrabold text-[#3a3533]">
+				{q
+					? 'Tidak ada kajian yang cocok'
+					: tab === 'upcoming'
+						? 'Belum ada kajian mendatang'
+						: 'Belum ada kajian yang lewat'}
+			</span>
+			<span class="text-[14px] text-[#6b655e]">Tambah kajian baru, atau ubah pencarian.</span>
+		</div>
+	{:else}
+		{#each groups as g (g.label)}
+			<section aria-label={g.label} class="flex flex-col gap-2.5">
+				<div class="flex items-baseline gap-2.5 px-1">
+					<h2 class="m-0 text-[15px] font-extrabold text-[#3a3533]">{g.label}</h2>
+					<span class="text-[13px] font-semibold text-[#6b655e]">{g.items.length} kajian</span>
+				</div>
+				{#each g.items as s (keyOf(s))}
+					{@const isToday = s.date === today}
+					{@const isNext =
+						tab === 'upcoming' && !q && nextSession && keyOf(nextSession) === keyOf(s)}
+					<article
+						class="flex flex-wrap items-center gap-[18px] p-3.5 bg-white rounded-3xl border-[1.5px] shadow-[0_10px_30px_-10px_rgba(0,0,0,0.05)] {isNext
+							? 'border-[#4a4643]'
+							: 'border-[#eeebe6]'} {s.date < today
+							? 'opacity-75'
+							: s.is_holiday
+								? 'opacity-60'
+								: ''}"
+					>
+						<div
+							class="w-[68px] h-[76px] shrink-0 rounded-[18px] flex flex-col items-center justify-center gap-0.5 {isToday
+								? 'bg-[#4a4643] text-white'
+								: 'bg-[#f7f6f3] text-[#3a3533]'}"
+						>
+							<span class="text-[11px] font-extrabold uppercase tracking-[0.08em]"
+								>{DAYS[wday(s.date)].slice(0, 3)}</span
+							>
+							<span class="text-[26px] font-extrabold leading-none">{Number(s.date.slice(8))}</span>
+							<span class="text-[11px] font-bold uppercase tracking-[0.08em]"
+								>{monthOf(s.date)}</span
+							>
+						</div>
+						<div class="flex-[1_1_220px] min-w-0 flex flex-col gap-1.5">
+							<div class="flex flex-wrap items-center gap-2">
+								<span
+									class="px-2.5 py-[3px] rounded-full bg-[#fbebeb] text-[#9b2c2c] text-[12px] font-extrabold"
+									>{s.time.substring(0, 5)} WIB</span
+								>
+								{#if s.type === 'weekly'}
+									<span
+										class="px-2.5 py-[3px] rounded-full bg-[#ede9e3] text-[#3a3533] text-[12px] font-extrabold"
+										>Rutin · {slotsText(s.slots)}</span
+									>
+								{/if}
+								{#if s.is_holiday}
+									<span
+										class="px-2.5 py-[3px] rounded-full bg-[#fff7ed] text-[#9a3412] border border-[#fed7aa] text-[12px] font-extrabold"
+										>Libur, tidak tampil di layar</span
+									>
+								{/if}
+								{#if isToday}
+									<span
+										class="px-2.5 py-[3px] rounded-full bg-[#4a4643] text-white text-[12px] font-extrabold"
+										>Hari ini</span
+									>
+								{/if}
+								<span class="text-[12px] font-semibold text-[#6b655e]">{relDay(s.date, today)}</span
+								>
+							</div>
+							<h3 class="m-0 text-[17px] font-extrabold tracking-[-0.01em] text-[#3a3533]">
+								{s.title}
+							</h3>
+							<span class="text-[13px] text-[#4a4643]">{s.place || 'Tempat belum diisi'}</span>
+						</div>
+						<div
+							class="w-16 h-[76px] shrink-0 rounded-[14px] overflow-hidden flex items-center justify-center text-center text-[11px] font-bold leading-tight p-1 box-border {s.url
+								? 'bg-[#c4b9af]'
+								: 'bg-white border border-dashed border-[#c4b9af] text-[#6b655e]'}"
+						>
+							{#if s.url}
+								<img
+									src={s.url}
+									alt="Poster {s.title}"
+									class="w-full h-full object-cover rounded-[10px]"
+								/>
+							{:else}
+								Tanpa poster
+							{/if}
+						</div>
+						<div class="flex items-center gap-0.5">
+							<button
+								type="button"
+								onclick={() => openEdit(s)}
+								aria-label="Ubah {s.title}"
+								class="{iconBtn} text-[#4a4643]"
+							>
+								<svg
+									aria-hidden="true"
+									width="18"
+									height="18"
+									viewBox="0 0 24 24"
+									fill="none"
+									stroke="currentColor"
+									stroke-width="2"
+									stroke-linecap="round"
+									stroke-linejoin="round"
+									><path d="M17 3a2.8 2.8 0 0 1 4 4L7.5 20.5 2 22l1.5-5.5z"></path></svg
+								>
+							</button>
+							{#if s.type === 'weekly' && s.date >= today}
+								<button
+									type="button"
+									onclick={() => toggleHoliday(s)}
+									aria-label="{s.is_holiday
+										? 'Batalkan libur'
+										: 'Liburkan'} {s.title} pada {longDate(s.date)}"
+									title="{s.is_holiday ? 'Batalkan libur' : 'Liburkan'} {longDate(s.date)}"
+									class="h-11 px-3 rounded-xl border-[1.5px] text-[12px] font-extrabold whitespace-nowrap {s.is_holiday
+										? 'bg-[#fff7ed] text-[#9a3412] border-[#fed7aa]'
+										: 'bg-white text-[#3a3533] border-[#e5e2dd]'}"
+									>{s.is_holiday ? 'Batal libur' : 'Liburkan'}</button
+								>
+							{/if}
+							<button
+								type="button"
+								onclick={() => (deleteItem = s)}
+								aria-label="Hapus {s.title}"
+								class="{iconBtn} text-[#b33d3d]"
+							>
+								<svg
+									aria-hidden="true"
+									width="18"
+									height="18"
+									viewBox="0 0 24 24"
+									fill="none"
+									stroke="currentColor"
+									stroke-width="2"
+									stroke-linecap="round"
+									stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"></path></svg
+								>
+							</button>
+						</div>
+					</article>
+				{/each}
+			</section>
+		{/each}
+	{/if}
+</div>
+
+{#if drawerOpen}
+	{#key editingItem ? `${editingItem.id}` : 'baru'}
+		<StudySessionForm
+			item={editingItem}
+			{places}
+			{today}
+			onclose={() => (drawerOpen = false)}
+			onsaved={handleSaved}
+		/>
+	{/key}
 {/if}
+
+{#if deleteItem}
+	<ConfirmDialog
+		heading="Hapus kajian ini?"
+		body={deleteBody}
+		busy={isDeleting}
+		onconfirm={confirmDelete}
+		oncancel={() => (deleteItem = null)}
+	/>
+{/if}
+
+<Toast message={toast} />
