@@ -4,15 +4,19 @@
 
 	interface Props {
 		slides: Slide[];
+		/** Teks bila tidak ada slide (mis. mode menjelang sholat tanpa konten prioritas) */
+		emptyText?: string;
 	}
 
-	let { slides }: Props = $props();
+	let { slides, emptyText = '' }: Props = $props();
 
 	const DEFAULT_SECONDS = 6;
 	const signature = (list: Slide[]) => list.map((s) => `${s.key}:${s.durationSeconds}`).join('|');
 
-	let sliderContainer: HTMLElement;
+	let sliderContainer: HTMLElement | undefined = $state();
 	let currentSlide = $state(0);
+	// Naik tiap pergantian slide supaya bar progres mulai dari nol lagi.
+	let cycle = $state(0);
 	// Slide yang sedang diputar. Daftar baru dari server disimpan dulu di `pending`
 	// dan baru dipakai di awal putaran berikutnya.
 	let displayed = $state<Slide[]>(untrack(() => slides));
@@ -36,6 +40,7 @@
 
 	function goTo(index: number, smooth = true) {
 		currentSlide = index;
+		cycle += 1;
 		sliderContainer?.scrollTo({
 			left: index * (sliderContainer?.offsetWidth ?? 0),
 			behavior: smooth ? 'smooth' : 'instant'
@@ -80,35 +85,82 @@
 			if (blurBg && blurBg !== target) blurBg.src = target.src;
 		}
 	}
+
+	let current = $derived(displayed[currentSlide]);
 </script>
 
-<div class="lg:col-span-7">
-	<div
-		class="relative w-full h-full rounded-[2.5rem] overflow-hidden shadow-xl group border border-gray-100 min-h-[350px]"
-	>
+<!-- Area konten: bingkai gelap netral, gambar utuh (contain) di atas versi blur dirinya sendiri. -->
+<div class="flex flex-col min-w-0 min-h-0 h-full bg-screen-frame text-screen-card">
+	<div class="relative flex-1 min-h-0 overflow-hidden bg-screen-frame">
 		<div
 			bind:this={sliderContainer}
-			class="slider-container flex w-full h-full overflow-x-auto snap-x snap-mandatory hide-scrollbar"
+			class="slider-container absolute inset-0 flex overflow-x-auto snap-x snap-mandatory hide-scrollbar"
 		>
 			{#each displayed as slide (slide.key)}
-				<div
-					class="slide-item relative h-full w-full overflow-hidden flex items-center justify-center bg-gray-100"
-				>
+				<div class="slide-item relative h-full w-full overflow-hidden">
 					<img
 						src={slide.blurUrl}
-						alt="{slide.title} blur"
-						class="absolute inset-0 object-cover w-full h-full filter blur-xl scale-110 opacity-70"
+						alt=""
+						aria-hidden="true"
+						class="blur-bg absolute inset-0 w-full h-full object-cover blur-2xl scale-125 opacity-40"
 						onerror={handleImgError}
 					/>
 					<img
 						src={slide.imageUrl}
 						alt={slide.title}
-						class="absolute inset-0 w-full h-full object-contain transition-transform duration-1000 group-hover:scale-105 z-10"
+						class="absolute inset-0 w-full h-full object-contain p-[1.5rem] z-10"
 						onerror={handleImgError}
 					/>
-
 				</div>
 			{/each}
 		</div>
+		{#if displayed.length === 0 && emptyText}
+			<div
+				class="absolute inset-0 flex items-center justify-center p-10 text-center text-[1.5em] font-extrabold text-screen-muted"
+			>
+				{emptyText}
+			</div>
+		{/if}
 	</div>
+
+	{#if current}
+		<div
+			class="h-[4rem] shrink-0 flex items-center gap-[1.25rem] px-[1.75rem] bg-screen-frame border-t border-screen-frame-line"
+		>
+			{#if current.key !== 'fallback'}
+				<span class="text-[1rem] font-extrabold whitespace-nowrap max-w-[40%] truncate">
+					{current.title}
+				</span>
+			{/if}
+			{#if current.groupSize > 1}
+				<span class="text-[0.875rem] font-bold text-screen-muted whitespace-nowrap">
+					Gambar {current.groupIndex} / {current.groupSize}
+				</span>
+			{/if}
+			<div class="flex-1 flex gap-[0.375rem]" role="presentation">
+				{#each displayed as slide, i (slide.key)}
+					<span class="relative flex-1 h-1 rounded-full overflow-hidden bg-screen-accent">
+						{#if i < currentSlide}
+							<span class="absolute inset-y-0 left-0 w-full bg-screen-card"></span>
+						{:else if i === currentSlide}
+							{#key cycle}
+								<span
+									class="absolute inset-y-0 left-0 bg-screen-card"
+									style="animation: slide-progress {Math.max(
+										1,
+										slide.durationSeconds
+									)}s linear forwards"
+								></span>
+							{/key}
+						{/if}
+					</span>
+				{/each}
+			</div>
+			{#if displayed.length > 1}
+				<span class="text-[0.875rem] font-bold text-screen-muted whitespace-nowrap">
+					Slide {currentSlide + 1} dari {displayed.length}
+				</span>
+			{/if}
+		</div>
+	{/if}
 </div>

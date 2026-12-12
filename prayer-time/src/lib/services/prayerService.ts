@@ -1,3 +1,5 @@
+import { DEFAULT_SETTINGS, type DisplaySettings } from '$lib/displaySettings';
+
 export interface PrayerTime {
     name: string;
     time: string;
@@ -14,6 +16,10 @@ export interface Slide {
     category: string;
     imageUrl: string;
     blurUrl: string;
+    /** Urutan gambar dalam grup konten (mulai 1) dan jumlah gambar di grup itu */
+    groupIndex: number;
+    groupSize: number;
+    isPriority: boolean;
 }
 
 export interface SidebarEvent {
@@ -25,6 +31,9 @@ export interface SidebarEvent {
     dateStr?: string;
     timeStr?: string;
     place?: string;
+    /** Tanggal (YYYY-MM-DD) dan jam (HH:MM) mulai, untuk mengurutkan dan menyaring yang sudah lewat */
+    date: string;
+    time: string;
 }
 
 export interface PrayerData {
@@ -49,6 +58,7 @@ interface ContentResponseDto {
     url: string;
     images?: { id: number; order_index: number; url: string }[];
     duration_seconds?: number;
+    is_priority?: boolean;
 }
 
 export interface SlideQuery {
@@ -119,7 +129,10 @@ export const getSlides = async (query: SlideQuery = {}): Promise<Slide[]> => {
             title: "-",
             description: "Konten tidak tersedia",
             imageUrl: "https://images.unsplash.com/photo-1590073844006-33379778ae09?auto=format&fit=crop&w=1200&q=80",
-            blurUrl: "https://images.unsplash.com/photo-1590073844006-33379778ae09?auto=format&fit=crop&w=1200&q=80"
+            blurUrl: "https://images.unsplash.com/photo-1590073844006-33379778ae09?auto=format&fit=crop&w=1200&q=80",
+            groupIndex: 1,
+            groupSize: 1,
+            isPriority: false
         }
     ];
 
@@ -140,7 +153,7 @@ export const getSlides = async (query: SlideQuery = {}): Promise<Slide[]> => {
                 const images = content.images?.length
                     ? [...content.images].sort((a, b) => a.order_index - b.order_index)
                     : [{ id: 0, order_index: 0, url: content.url }];
-                return images.map((image) => ({
+                return images.map((image, i) => ({
                     id: content.id,
                     key: `${content.id}-${image.id}`,
                     durationSeconds: duration,
@@ -148,7 +161,10 @@ export const getSlides = async (query: SlideQuery = {}): Promise<Slide[]> => {
                     description: content.title,
                     category: "-",
                     imageUrl: image.url,
-                    blurUrl: image.url
+                    blurUrl: image.url,
+                    groupIndex: i + 1,
+                    groupSize: images.length,
+                    isPriority: content.is_priority === true
                 }));
             });
             if (fromApi.length > 0) slides = fromApi;
@@ -190,7 +206,9 @@ export const getSidebarEvents = async (): Promise<SidebarEvent[]> => {
                     isActive: false,
                     dateStr: new Intl.DateTimeFormat('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(date),
                     timeStr: `${timeStr} WIB`,
-                    place: session.place
+                    place: session.place,
+                    date: session.date.substring(0, 10),
+                    time: timeStr
                 };
             });
         }
@@ -198,17 +216,15 @@ export const getSidebarEvents = async (): Promise<SidebarEvent[]> => {
         console.error('Error fetching study sessions:', e);
     }
 
-    // Fallback data
-    return [
-        {
-            id: 1,
-            dayTime: 'Selasa | 13:00 WIB',
-            title: 'Kitab Bulughul Maram',
-            imageUrl: 'https://images.unsplash.com/photo-1518991033282-3e28d488f723?auto=format&fit=crop&w=200&q=80',
-            isActive: true,
-            dateStr: 'Selasa, 1 Januari 2024',
-            timeStr: '13:00 WIB',
-            place: 'Masjid Raya Bintaro Jaya'
-        }
-    ];
+    return [];
+};
+
+export const getIqamahSettings = async (): Promise<DisplaySettings> => {
+    try {
+        const response = await fetch('/api/settings/iqamah');
+        if (response.ok) return { ...DEFAULT_SETTINGS, ...(await response.json()) };
+    } catch (e) {
+        console.error('Error fetching iqamah settings:', e);
+    }
+    return { ...DEFAULT_SETTINGS };
 };

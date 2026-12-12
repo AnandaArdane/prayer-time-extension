@@ -1,5 +1,5 @@
 import type { PageLoad } from './$types';
-import { getPrayerData, getSlides, getSidebarEvents } from '$lib/services/prayerService';
+import { getPrayerData, getSlides, getSidebarEvents, getIqamahSettings } from '$lib/services/prayerService';
 
 export const load: PageLoad = async ({ url }) => {
     const latParam = url.searchParams.get('lat');
@@ -17,16 +17,18 @@ export const load: PageLoad = async ({ url }) => {
         }
     }
 
-    const [prayerData, slides, sidebarEvents] = await Promise.all([
+    const [prayerData, slides, sidebarEvents, settings] = await Promise.all([
         getPrayerData(lat, long, referenceDate),
         getSlides({ lat, long, time: referenceDate }),
-        getSidebarEvents()
+        getSidebarEvents(),
+        getIqamahSettings()
     ]);
 
     return {
         prayerData,
         slides,
         sidebarEvents,
+        settings,
         simulatedTime: referenceDate ? referenceDate.toISOString() : null
     };
 };

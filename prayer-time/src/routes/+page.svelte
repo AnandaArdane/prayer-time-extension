@@ -1,7 +1,17 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import type { PageData } from './$types';
-	import { getSlides, type PrayerTime, type Slide } from '$lib/services/prayerService';
+	import {
+		getSlides,
+		getIqamahSettings,
+		type PrayerTime,
+		type Slide
+	} from '$lib/services/prayerService';
+	import { DEFAULT_SETTINGS, type DisplaySettings } from '$lib/displaySettings';
+	import { getScreenState } from '$lib/screen';
+	import { sessionAfterPrayer, upcomingEvents } from '$lib/kajian';
+	import KajianTicker from '$lib/components/KajianTicker.svelte';
+	import PrePrayerScreen from '$lib/components/PrePrayerScreen.svelte';
 	import PrayerTimeComponent from '$lib/components/PrayerTime.svelte';
 	import Content from '$lib/components/Content.svelte';
 	import StudySession from '$lib/components/StudySession.svelte';
@@ -28,51 +38,27 @@
 			.replace('Minggu', 'Ahad')
 	);
 
-	let activeAdzanPrayer = $derived.by(() => {
-		if (!data.prayerData.prayerTimes) return null;
-		// Hanya sholat wajib yang memicu layar Adzan
-		const obligatory = ['Subuh', 'Dzuhur', 'Ashar', 'Maghrib', 'Isya'];
-		
-		for (const p of data.prayerData.prayerTimes) {
-			if (!obligatory.includes(p.name)) continue;
-			const [h, m] = p.time.split(':').map(Number);
-			const pTime = new Date(currentTime);
-			pTime.setHours(h, m, 0, 0);
-			
-			const diffMs = currentTime.getTime() - pTime.getTime();
-			// Berlaku selama 5 menit (300,000 ms)
-			if (diffMs >= 0 && diffMs < 5 * 60 * 1000) {
-				return p;
-			}
-		}
-		return null;
+	// Pengaturan jeda iqamah dan batas menjelang sholat; disegarkan bersama slide.
+	let settings = $state<DisplaySettings>(DEFAULT_SETTINGS);
+	$effect(() => {
+		settings = data.settings;
 	});
 
-	let nextPrayerInfo = $derived.by(() => {
-		if (!data.prayerData.prayerTimes) return { name: '-', time: '--:--' };
-		
-		const now = currentTime;
-		let minDiff = Infinity;
-		let nextPrayer = null;
+	// Mode layar: normal (slide + panel), menjelang sholat (V3), atau layar Adzan (V2/V3 malam).
+	let screenState = $derived(
+		getScreenState(data.prayerData.prayerTimes ?? [], currentTime, settings)
+	);
 
-		for (let i = 0; i < data.prayerData.prayerTimes.length; i++) {
-			const p = data.prayerData.prayerTimes[i];
-			const [h, m] = p.time.split(':').map(Number);
-			const pDate = new Date(now.getFullYear(), now.getMonth(), now.getDate(), h, m, 0);
-			const diff = pDate.getTime() - now.getTime();
+	// Kajian yang belum mulai: dua teratas ke panel kanan, sisanya ke baris berjalan.
+	let upcoming = $derived(upcomingEvents(data.sidebarEvents, currentTime));
+	let nearest = $derived(upcoming.slice(0, 2));
+	let others = $derived(upcoming.slice(2));
 
-			if (diff > 0 && diff < minDiff) {
-				minDiff = diff;
-				nextPrayer = p;
-			}
-		}
-
-		if (!nextPrayer && data.prayerData.prayerTimes.length > 0) {
-			nextPrayer = data.prayerData.prayerTimes[0];
-		}
-
-		return nextPrayer || { name: '-', time: '--:--' };
-	});
+	let sessionAfter = $derived(
+		screenState.mode === 'pre'
+			? sessionAfterPrayer(data.sidebarEvents, currentTime, screenState.prayer.time)
+			: null
+	);
 
 	async function fetchUserLocation() {
 		if ('geolocation' in navigator) {
@@ -175,120 +161,103 @@
 		slides = data.slides;
 	});
 
+	let prePrayerSlides = $derived(slides.filter((s) => s.isPriority));
+
 	async function refreshSlides() {
 		const lat = $page.url.searchParams.get('lat');
 		const long = $page.url.searchParams.get('long');
-		slides = await getSlides({
-			lat: lat ? parseFloat(lat) : undefined,
-			long: long ? parseFloat(long) : undefined,
-			time: data.simulatedTime ? currentTime : undefined
-		});
+		const [fresh, freshSettings] = await Promise.all([
+			getSlides({
+				lat: lat ? parseFloat(lat) : undefined,
+				long: long ? parseFloat(long) : undefined,
+				time: data.simulatedTime ? currentTime : undefined
+			}),
+			getIqamahSettings()
+		]);
+		slides = fresh;
+		settings = freshSettings;
 	}
 
 	onMount(() => {
+		// Skala layar: 1rem = 16px di tinggi 900px, supaya sama di 1920×1080 dan 1366×768.
+		document.documentElement.style.fontSize = 'clamp(10px, 1.7778vh, 24px)';
+
 		// Fetch Location
 		fetchUserLocation();
 
 		const slideTimer = setInterval(refreshSlides, SLIDE_REFRESH_MS);
-		return () => clearInterval(slideTimer);
+		return () => {
+			clearInterval(slideTimer);
+			document.documentElement.style.fontSize = '';
+		};
 	});
 </script>
 
-{#if activeAdzanPrayer}
-	<AdzanScreen 
-		prayerName={activeAdzanPrayer.name}
-		prayerTime={activeAdzanPrayer.time}
-		{currentTime}
+{#if screenState.mode === 'adzan'}
+	<AdzanScreen
+		prayerName={screenState.prayer.name}
+		prayerTime={screenState.prayer.time}
 		{dateString}
 		hijriDate={data.prayerData.hijriDate || 'Memuat Tanggal...'}
 		{userLocation}
-		nextPrayerName={nextPrayerInfo.name}
-		nextPrayerTime={nextPrayerInfo.time}
+		stage={screenState.stage}
+		iqamahMinutes={screenState.iqamahMinutes}
+		iqamahTime={screenState.iqamahTime}
+		secondsToIqamah={screenState.secondsToIqamah}
+		progress={screenState.progress}
+		prayerTimes={data.prayerData.prayerTimes}
 	/>
-{/if}
-
-<div class="text-[#4A4643] min-h-screen overflow-x-hidden flex flex-col">
-	<div class="max-w-7xl mx-auto px-4 md:px-8 py-4 w-full flex-grow flex flex-col">
-		<header
-			class="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-6"
-		>
-			<div class="flex items-center space-x-4">
-				<div class="p-2.5 bg-white rounded-2xl shadow-sm border border-gray-100">
-					<svg
-						xmlns="http://www.w3.org/2000/svg"
-						class="w-5 h-5 text-[#6B655E]"
-						viewBox="0 0 24 24"
-						fill="none"
-						stroke="currentColor"
-						stroke-width="2.5"
-						stroke-linecap="round"
-						stroke-linejoin="round"
-						><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path><circle
-							cx="12"
-							cy="10"
-							r="3"
-						></circle></svg
-					>
-				</div>
-				<div>
-					<div class="text-[9px] text-[#A8A29A] uppercase tracking-[0.2em] font-bold leading-tight">
-						Lokasi Saat Ini
-					</div>
-					<div class="font-black text-lg text-[#4A4643] tracking-tight uppercase">
-						{userLocation}
-					</div>
-				</div>
-			</div>
-
-			<div
-				class="flex items-center space-x-6 bg-white/50 backdrop-blur-sm px-5 py-2 rounded-full border border-white"
-			>
-				<div class="text-right">
-					<div class="font-bold text-xs text-[#4A4643] uppercase">{dateString}</div>
-					<div class="text-[10px] text-red-400 font-bold uppercase tracking-widest">
-						{data.prayerData.hijriDate || 'Memuat Tanggal...'}
-					</div>
-				</div>
-				<div class="h-6 w-[1px] bg-gray-200 hidden sm:block"></div>
-				<div class="text-xl font-black text-[#4A4643] tracking-tight tabular-nums">
-					{currentTime
-						.toLocaleTimeString('id-ID', {
-							hour12: false,
-							hour: '2-digit',
-							minute: '2-digit',
-							second: '2-digit'
-						})
-						.replace(/\./g, ':')}
-				</div>
-			</div>
-		</header>
-
-		<div class="flex flex-col space-y-4 flex-grow">
-			<!-- Baris Atas -->
-			<div class="grid grid-cols-1 lg:grid-cols-10 gap-6 items-stretch">
-				<Content {slides} />
-				<PrayerTimeComponent
-					prayerTimes={data.prayerData.prayerTimes}
-					{currentTime}
-					error={data.prayerData.error}
-				/>
-			</div>
-
-			<!-- Baris Bawah (Kajian) -->
-			<StudySession events={data.sidebarEvents} />
+{:else if screenState.mode === 'pre'}
+	<PrePrayerScreen
+		prayer={screenState.prayer}
+		secondsLeft={screenState.secondsLeft}
+		slides={prePrayerSlides}
+		session={sessionAfter}
+		prayerTimes={data.prayerData.prayerTimes}
+		{dateString}
+		hijriDate={data.prayerData.hijriDate || 'Memuat Tanggal...'}
+		{userLocation}
+	/>
+{:else}
+	<div
+		class="h-screen overflow-hidden grid grid-cols-[1fr_25rem] bg-screen-frame font-['Plus_Jakarta_Sans',system-ui,sans-serif]"
+		style="grid-template-rows: minmax(0, 1fr) auto"
+	>
+		<div class="min-w-0 min-h-0">
+			<Content {slides} />
 		</div>
+		<aside
+			aria-label="Waktu dan jadwal sholat"
+			class="min-h-0 overflow-hidden bg-screen-panel text-screen-ink px-[1.625rem] pt-[1.625rem] pb-[1.375rem] flex flex-col justify-between gap-[0.875rem] border-l border-screen-ticker"
+		>
+			<PrayerTimeComponent
+				prayerTimes={data.prayerData.prayerTimes}
+				{currentTime}
+				error={data.prayerData.error}
+				{userLocation}
+				{dateString}
+				hijriDate={data.prayerData.hijriDate || 'Memuat Tanggal...'}
+			/>
+			<StudySession events={nearest} {currentTime} />
+		</aside>
+		{#if others.length > 0}
+			<div class="col-span-2">
+				<KajianTicker events={others} {currentTime} />
+			</div>
+		{/if}
 
-		<!-- Tombol Floating -->
-		<div class="fixed bottom-10 right-10 flex flex-col items-center space-y-3 z-50">
-			<TimeMachine simulatedTime={data.simulatedTime} />
+		<!-- Tombol kecil di pojok kiri atas; hanya terlihat saat disorot. -->
+		<div
+			class="fixed top-3 left-3 flex items-center gap-2 z-50 opacity-0 hover:opacity-100 focus-within:opacity-100 transition-opacity"
+		>
 			<a
 				href="/login"
-				class="w-14 h-14 bg-white rounded-full btn-shadow flex items-center justify-center text-[#A8A29A] border border-gray-100 hover:bg-[#4A4643] hover:text-white transition-all duration-300 transform hover:-translate-y-1 active:scale-95 group"
+				class="w-10 h-10 bg-white rounded-full flex items-center justify-center text-screen-accent border border-gray-100"
 				aria-label="Login"
 			>
 				<svg
 					xmlns="http://www.w3.org/2000/svg"
-					class="w-6 h-6 group-hover:scale-110 transition-transform"
+					class="w-5 h-5"
 					viewBox="0 0 24 24"
 					fill="none"
 					stroke="currentColor"
@@ -299,6 +268,7 @@
 					></circle></svg
 				>
 			</a>
+			<TimeMachine simulatedTime={data.simulatedTime} />
 		</div>
 	</div>
-</div>
+{/if}

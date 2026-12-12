@@ -7,6 +7,24 @@
     --color-theme-primary-700: #5e564d;
     --color-theme-secondary: #f7f5f2;
 
+    /* Layar utama V2 (M5) */
+    --color-screen-frame: #1c1917; /* bingkai konten, netral (tanpa warna tema) */
+    --color-screen-frame-line: #2f2a27;
+    --color-screen-panel: #ded9d1; /* panel kanan */
+    --color-screen-ticker: #c4b9af; /* baris Kajian lainnya */
+    --color-screen-card: #f7f6f3;
+    --color-screen-ink: #3a3533;
+    --color-screen-ink-soft: #5e564d;
+    --color-screen-accent: #4a4643; /* sholat berikutnya */
+    --color-screen-alert: #b33d3d; /* hitung mundur (latar, teks putih) */
+    --color-screen-alert-ink: #9b2f2f; /* teks merah di atas panel, kontras >= 4.5:1 */
+    --color-screen-muted: #a8a29a;
+    /* Layar Adzan mode malam (V3) */
+    --color-night-bg: #1c1917;
+    --color-night-card: #2b2725;
+    --color-night-line: #3a3533;
+    --color-night-rose: #f2b8b8;
+
     --animate-pulse-slow: pulse 3s cubic-bezier(0.4, 0, 0.6, 1) infinite;
     --animate-active-pulse: active-pulse 2s infinite;
 
@@ -126,4 +144,18 @@ body {
 .hide-scrollbar {
     -ms-overflow-style: none;
     scrollbar-width: none;
+}
+/* Layar V2: bar progres slide dan teks berjalan */
+@keyframes slide-progress {
+    from { width: 0%; }
+    to { width: 100%; }
+}
+
+@keyframes ticker-scroll {
+    from { transform: translateX(0); }
+    to { transform: translateX(-50%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .ticker-track { animation: none !important; }
 }

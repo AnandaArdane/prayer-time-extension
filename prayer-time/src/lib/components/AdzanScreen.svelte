@@ -1,53 +1,110 @@
 <script lang="ts">
-	import { onMount, onDestroy } from 'svelte';
+	import { onDestroy } from 'svelte';
+	import type { PrayerTime } from '$lib/services/prayerService';
+	import { formatCountdown, isNightPrayer, type AdzanStage } from '$lib/screen';
 
 	interface Props {
 		prayerName: string;
 		prayerTime: string;
-		currentTime: Date;
 		dateString: string;
 		hijriDate: string;
 		userLocation: string;
-		nextPrayerName: string;
-		nextPrayerTime: string;
+		stage: AdzanStage;
+		iqamahMinutes: number;
+		iqamahTime: string;
+		secondsToIqamah: number;
+		/** 0..1, kemajuan dari adzan menuju iqamah */
+		progress: number;
+		/** Lima waktu sholat untuk baris bawah (mode malam) */
+		prayerTimes: PrayerTime[];
 	}
 
 	let {
 		prayerName,
 		prayerTime,
-		currentTime,
 		dateString,
 		hijriDate,
 		userLocation,
-		nextPrayerName,
-		nextPrayerTime
+		stage,
+		iqamahMinutes,
+		iqamahTime,
+		secondsToIqamah,
+		progress,
+		prayerTimes
 	}: Props = $props();
 
-	let audioRef: HTMLAudioElement;
+	// V3: Maghrib, Isya, dan Subuh otomatis memakai palet gelap; sholat lain terang (V2).
+	let night = $derived(isNightPrayer(prayerName));
 
-	let timeString = $derived(
-		currentTime.toLocaleTimeString('id-ID', {
-			hour12: false,
-			hour: '2-digit',
-			minute: '2-digit',
-			second: '2-digit'
-		}).replace(/\./g, ':')
-	);
+	let audioRef: HTMLAudioElement | undefined = $state();
 
-	onMount(() => {
-		if (audioRef) {
+	// Suara adzan hanya selama tahap Adzan.
+	$effect(() => {
+		if (!audioRef) return;
+		if (stage === 'adzan') {
 			audioRef.play().catch(() => {
 				console.log('Menunggu interaksi pengguna untuk memutar audio.');
 			});
+		} else {
+			audioRef.pause();
 		}
 	});
 
-    onDestroy(() => {
-        if (audioRef) {
-            audioRef.pause();
-            audioRef.currentTime = 0;
-        }
-    })
+	onDestroy(() => {
+		if (audioRef) {
+			audioRef.pause();
+			audioRef.currentTime = 0;
+		}
+	});
+
+	const order: AdzanStage[] = ['adzan', 'sunnah', 'iqamah'];
+	let stageIndex = $derived(order.indexOf(stage));
+	let steps = $derived([
+		{ no: 1, label: 'Adzan', sub: prayerTime },
+		{ no: 2, label: 'Sholat sunnah', sub: stage === 'sunnah' ? 'sekarang' : '' },
+		{ no: 3, label: 'Iqamah', sub: iqamahTime }
+	]);
+
+	const stateOf = (i: number) => (i < stageIndex ? 'done' : i === stageIndex ? 'active' : 'todo');
+
+	// Kelas per palet (terang / gelap), semua teks >= 4.5:1.
+	let c = $derived(
+		night
+			? {
+					root: 'bg-night-bg text-screen-card',
+					aside: 'bg-night-card text-white',
+					asideMuted: 'text-screen-panel',
+					asideRose: 'text-night-rose',
+					main: 'bg-night-bg',
+					done: 'bg-night-line text-screen-card border-night-line',
+					active: 'bg-screen-alert text-white border-screen-alert',
+					todo: 'bg-transparent text-screen-muted border-night-line',
+					dot: 'bg-white/20',
+					card: 'bg-night-card text-screen-card',
+					cardMuted: 'text-screen-panel',
+					track: 'bg-night-line',
+					chip: 'bg-night-card text-screen-card',
+					prayer: 'border-night-line text-screen-muted',
+					prayerActive: 'bg-screen-panel text-night-card border-screen-panel'
+				}
+			: {
+					root: 'bg-screen-card text-screen-ink',
+					aside: 'bg-screen-accent text-white',
+					asideMuted: 'text-screen-panel',
+					asideRose: 'text-night-rose',
+					main: 'bg-screen-panel',
+					done: 'bg-screen-accent text-white border-screen-accent',
+					active: 'bg-screen-alert text-white border-screen-alert',
+					todo: 'bg-white text-screen-ink border-screen-ticker',
+					dot: 'bg-white/20',
+					card: 'bg-white text-screen-ink',
+					cardMuted: 'text-screen-accent',
+					track: 'bg-screen-panel',
+					chip: 'bg-screen-card text-screen-ink',
+					prayer: '',
+					prayerActive: ''
+				}
+	);
 </script>
 
 <svelte:head>
@@ -59,196 +116,182 @@
 	/>
 </svelte:head>
 
-<div class="adzan-wrapper fixed inset-0 z-[100] flex items-center justify-center overflow-hidden w-full h-full">
-	<div id="app" class="relative w-full max-w-lg p-6 mx-4">
-		<!-- Decoration Elements -->
-		<div class="absolute -top-16 -left-16 w-64 h-64 bg-red-200/20 blur-[100px] rounded-full"></div>
-		<div
-			class="absolute -bottom-16 -right-16 w-64 h-64 bg-stone-300/30 blur-[100px] rounded-full"
-		></div>
-
-		<div
-			class="main-card rounded-[48px] p-10 text-center relative overflow-hidden shadow-soft border border-stone-100"
-		>
-			<!-- Location Header -->
-			<div class="reveal-item delay-1 flex items-center justify-center space-x-3 mb-12">
-				<div
-					class="bg-stone-50 p-2.5 rounded-2xl border border-stone-100 shadow-sm text-stone-400"
+<div
+	class="adzan-wrapper fixed inset-0 z-[100] flex flex-col overflow-hidden w-full h-full {c.root}"
+	data-theme={night ? 'night' : 'day'}
+>
+	<div class="flex-1 min-h-0 grid grid-cols-[32.5rem_1fr]">
+		<aside class="{c.aside} p-12 flex flex-col justify-between">
+			<div class="flex items-center gap-2.5 {c.asideMuted}">
+				<svg
+					aria-hidden="true"
+					class="w-[1.125rem] h-[1.125rem]"
+					viewBox="0 0 24 24"
+					fill="none"
+					stroke="currentColor"
+					stroke-width="2.4"
+					stroke-linecap="round"
+					stroke-linejoin="round"
+					><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path><circle
+						cx="12"
+						cy="10"
+						r="3"
+					></circle></svg
 				>
-					<svg class="w-4 h-4" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 384 512" fill="currentColor"><!--!Font Awesome Free 6.x.x by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free Copyright 2024 Fonticons, Inc.--><path d="M215.7 499.2C267 435 384 279.4 384 192C384 86 298 0 192 0S0 86 0 192c0 87.4 117 243 168.3 307.2c12.3 15.3 35.1 15.3 47.4 0zM192 128a64 64 0 1 1 0 128 64 64 0 1 1 0-128z"/></svg>
-				</div>
-				<div class="text-left">
-					<p
-						class="text-[9px] uppercase tracking-[0.25em] text-stone-400 font-extrabold leading-none mb-1"
+				<span class="text-[1.0625rem] font-extrabold">{userLocation}</span>
+			</div>
+			<div class="flex flex-col gap-2.5">
+				<span class="text-[1.125rem] font-extrabold tracking-[0.08em] {c.asideRose}"
+					>WAKTU SHOLAT TIBA</span
+				>
+				<span class="text-[8rem] font-extrabold tracking-[-0.05em] leading-[0.95]"
+					>{prayerName}</span
+				>
+				<span class="text-[2.25rem] font-extrabold tabular-nums {c.asideMuted}">{prayerTime}</span>
+			</div>
+			<div class="flex flex-col gap-1 text-[1rem] font-bold">
+				<span class={c.asideMuted}>{dateString}</span>
+				<span class={c.asideRose}>{hijriDate}</span>
+			</div>
+		</aside>
+
+		<main class="{c.main} px-14 py-12 flex flex-col gap-7 min-h-0">
+			<ol class="flex gap-3 list-none m-0 p-0" aria-label="Tahapan menuju iqamah">
+				{#each steps as step, i (step.no)}
+					{@const st = stateOf(i)}
+					<li
+						class="flex-1 flex items-center gap-3 px-4 py-3.5 rounded-[1.125rem] border-[1.5px] {st ===
+						'done'
+							? c.done
+							: st === 'active'
+								? c.active
+								: c.todo}"
+						aria-current={st === 'active' ? 'step' : undefined}
 					>
-						Lokasi Saat Ini
-					</p>
-					<p class="text-[13px] font-bold text-stone-700">{userLocation}</p>
-				</div>
-			</div>
+						<span
+							class="w-[1.875rem] h-[1.875rem] rounded-full flex items-center justify-center text-[0.875rem] font-extrabold {st ===
+							'todo'
+								? night
+									? 'bg-night-line'
+									: 'bg-screen-panel'
+								: c.dot}">{step.no}</span
+						>
+						<span class="flex flex-col">
+							<span class="text-[1.0625rem] font-extrabold">{step.label}</span>
+							<span class="text-[0.8125rem] font-semibold min-h-[1.2em]">{step.sub}</span>
+						</span>
+					</li>
+				{/each}
+			</ol>
 
-			<!-- Icon Section -->
-			<div class="reveal-item delay-2 relative flex justify-center mb-14 mt-6">
-				<div class="pulse-ring w-32 h-32"></div>
-				<div class="pulse-ring w-32 h-32" style="animation-delay: 1s"></div>
-				<div
-					class="w-24 h-24 bg-[#4A4543] rounded-[32px] flex items-center justify-center shadow-2xl relative z-10 rotate-[4deg] border-b-4 border-black/20"
-				>
-					<svg class="w-10 h-10 text-stone-100" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="currentColor"><!--!Font Awesome Free 6.x.x by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free Copyright 2024 Fonticons, Inc.--><path d="M256 0a256 256 0 1 1 0 512A256 256 0 1 1 256 0zM232 120V256c0 8 4 15.5 10.7 20l96 64c11 7.4 25.9 4.4 33.3-6.7s4.4-25.9-6.7-33.3L280 243.2V120c0-13.3-10.7-24-24-24s-24 10.7-24 24z"/></svg>
-				</div>
-			</div>
-
-			<!-- Text Content -->
-			<div class="space-y-3 mb-12">
-				<h2 class="reveal-item delay-3 text-[#B33D3D] font-extrabold tracking-[0.3em] uppercase text-[11px]">
-					Panggilan Sholat
-				</h2>
-				<h1 id="sholat-name" class="reveal-item delay-3 text-6xl font-[800] tracking-tight text-[#3A3533]">
-					{prayerName}
-				</h1>
-				<p
-					id="current-time"
-					class="reveal-item delay-4 text-xl text-stone-300 font-light tracking-wider"
-				>
-					{timeString}
-				</p>
-
-				<div class="reveal-item delay-4 flex justify-center pt-5">
+			<div
+				class="flex-1 min-h-0 rounded-[2.25rem] flex flex-col items-center justify-center gap-2 {c.card}"
+			>
+				{#if stage === 'iqamah'}
+					<span class="text-[1.5rem] font-extrabold {c.cardMuted}">Iqamah sekarang</span>
+					<span class="{night ? 'text-[6rem]' : 'text-[8rem]'} font-extrabold tracking-[-0.04em] leading-none">Iqamah</span>
+					<span class="text-[1.5rem] font-extrabold">Luruskan dan rapatkan shaf</span>
+				{:else}
+					<span class="text-[1.5rem] font-extrabold {c.cardMuted}">Iqamah dalam</span>
+					<span
+						class="{night ? 'text-[8.5rem]' : 'text-[12.5rem]'} font-extrabold tracking-[-0.05em] leading-none tabular-nums"
+						aria-live="off">{formatCountdown(secondsToIqamah)}</span
+					>
 					<div
-						class="bg-stone-50/80 backdrop-blur-sm px-5 py-2.5 rounded-full border border-stone-100 shadow-sm flex items-center"
+						class="w-[32.5rem] max-w-[80%] h-2.5 rounded-full overflow-hidden {c.track}"
+						role="presentation"
 					>
-						<span class="text-[11px] font-bold text-[#B33D3D]/80 uppercase tracking-[0.15em]">{hijriDate}</span>
+						<div
+							class="h-full bg-screen-alert transition-[width] duration-1000 ease-linear"
+							style="width: {Math.round(progress * 100)}%"
+						></div>
 					</div>
+				{/if}
+				<span class="text-[1rem] font-semibold {c.cardMuted}"
+					>Jeda iqamah {prayerName} {iqamahMinutes} menit, diatur di panel admin</span
+				>
+			</div>
+
+			{#if night}
+				<div
+					class="rounded-[2rem] px-9 py-7 flex flex-col gap-3 bg-night-card border border-night-line"
+				>
+					<p class="m-0 text-[1.625rem] leading-[1.4] font-bold text-screen-card">
+						"Sesungguhnya sholat itu mencegah dari perbuatan keji dan mungkar."
+					</p>
+					<span class="text-[1rem] font-bold text-screen-panel">QS. Al-'Ankabut: 45</span>
+				</div>
+			{/if}
+
+			<div class="grid grid-cols-2 gap-3">
+				<div class="flex items-center gap-3 px-5 py-4 rounded-[1.125rem] {c.chip}">
+					<svg
+						aria-hidden="true"
+						class="w-[1.375rem] h-[1.375rem] shrink-0"
+						viewBox="0 0 24 24"
+						fill="none"
+						stroke="currentColor"
+						stroke-width="2"
+						stroke-linecap="round"
+						stroke-linejoin="round"
+						><rect x="6" y="2" width="12" height="20" rx="2"></rect><path d="M3 3l18 18"
+						></path></svg
+					>
+					<span class="text-[1.1875rem] font-extrabold">Matikan atau senyapkan HP</span>
+				</div>
+				<div class="flex items-center gap-3 px-5 py-4 rounded-[1.125rem] {c.chip}">
+					<svg
+						aria-hidden="true"
+						class="w-[1.375rem] h-[1.375rem] shrink-0"
+						viewBox="0 0 24 24"
+						fill="none"
+						stroke="currentColor"
+						stroke-width="2"
+						stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"></path></svg
+					>
+					<span class="text-[1.1875rem] font-extrabold">Luruskan dan rapatkan shaf</span>
 				</div>
 			</div>
-
-			<!-- Message Box -->
-			<div
-				class="reveal-item delay-5 bg-stone-50/50 border border-stone-100 rounded-[32px] p-8 text-stone-500 text-[14px] leading-relaxed italic font-medium"
-			>
-				"Sesungguhnya sholat itu mencegah dari perbuatan keji dan mungkar."
-			</div>
-
-			<!-- Information Text -->
-			<div
-				class="reveal-item delay-5 mt-10 text-[10px] uppercase tracking-[0.3em] text-stone-300 font-black"
-			>
-				Panggilan Menuju Kemenangan
-			</div>
-		</div>
-
-		<!-- Progress Footer -->
-		<div class="reveal-item delay-5 mt-10 flex justify-between items-center px-6">
-			<div class="text-left group cursor-pointer">
-				<p class="text-[9px] uppercase font-black text-stone-300 tracking-[0.2em] mb-1">
-					Jadwal Selanjutnya
-				</p>
-				<div class="flex items-center space-x-2">
-					<p class="text-[15px] font-bold text-stone-600 uppercase">{nextPrayerName}</p>
-					<span class="w-1 h-1 rounded-full bg-stone-300"></span>
-					<p class="text-[15px] font-medium text-stone-400">{nextPrayerTime} WIB</p>
-				</div>
-			</div>
-			<div
-				class="w-10 h-10 rounded-full border border-stone-200 flex items-center justify-center text-stone-300 hover:text-[#B33D3D] hover:border-[#B33D3D]/30 transition-colors"
-			>
-				<svg class="w-3 h-3" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512" fill="currentColor"><!--!Font Awesome Free 6.x.x by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free Copyright 2024 Fonticons, Inc.--><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg>
-			</div>
-		</div>
+		</main>
 	</div>
 
-	<!-- Audio Element -->
-	<audio bind:this={audioRef} id="adzan-audio" loop>
+	{#if night}
+		<div class="flex gap-3.5 px-12 pb-8 pt-2">
+			{#each prayerTimes as p (p.name)}
+				{@const current = p.name === prayerName}
+				<div
+					class="flex-1 flex flex-col items-center gap-1 py-4 rounded-[1.375rem] border-[1.5px] {current
+						? c.prayerActive
+						: `bg-transparent ${c.prayer}`}"
+					aria-current={current ? 'true' : undefined}
+				>
+					<span class="text-[1.125rem] {current ? 'font-extrabold' : 'font-semibold'}"
+						>{p.name}</span
+					>
+					<span class="text-[1.875rem] font-extrabold tabular-nums">{p.time}</span>
+				</div>
+			{/each}
+		</div>
+	{/if}
+
+	<audio bind:this={audioRef} id="adzan-audio">
 		<source src="https://www.islamcan.com/audio/adhan/makkah.mp3" type="audio/mpeg" />
 	</audio>
 </div>
 
 <style>
 	.adzan-wrapper {
-		background-color: #f4f2ee;
 		font-family: 'Plus Jakarta Sans', sans-serif;
-		color: #3a3533;
 		-webkit-font-smoothing: antialiased;
+		animation: fadeIn 0.6s ease-out both;
 	}
 
-	/* Animasi Reveal Utama */
-	#app {
-		opacity: 0;
-		animation: pageReveal 1.2s cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
-	}
-
-	@keyframes pageReveal {
+	@keyframes fadeIn {
 		from {
 			opacity: 0;
-			transform: translateY(40px) scale(0.98);
 		}
 		to {
 			opacity: 1;
-			transform: translateY(0) scale(1);
 		}
-	}
-
-	/* Staggered Entrance untuk elemen internal */
-	.reveal-item {
-		opacity: 0;
-		transform: translateY(20px);
-		animation: itemFadeUp 0.8s cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
-	}
-
-	@keyframes itemFadeUp {
-		to {
-			opacity: 1;
-			transform: translateY(0);
-		}
-	}
-
-	.delay-1 {
-		animation-delay: 0.2s;
-	}
-	.delay-2 {
-		animation-delay: 0.3s;
-	}
-	.delay-3 {
-		animation-delay: 0.4s;
-	}
-	.delay-4 {
-		animation-delay: 0.5s;
-	}
-	.delay-5 {
-		animation-delay: 0.6s;
-	}
-
-	.pulse-ring {
-		position: absolute;
-		border-radius: 50%;
-		border: 1px solid rgba(179, 61, 61, 0.15);
-		animation: pulse 3s cubic-bezier(0.455, 0.03, 0.515, 0.955) infinite;
-	}
-
-	@keyframes pulse {
-		0% {
-			transform: scale(0.8);
-			opacity: 0.8;
-		}
-		100% {
-			transform: scale(1.8);
-			opacity: 0;
-		}
-	}
-
-	.shadow-soft {
-		box-shadow:
-			0 20px 50px -15px rgba(74, 69, 67, 0.08),
-			0 10px 20px -10px rgba(74, 69, 67, 0.04);
-	}
-
-	.main-card {
-		transition: all 0.5s ease;
-		background: #ffffff;
-	}
-
-	.main-card:hover {
-		transform: translateY(-5px);
-		box-shadow: 0 30px 60px -12px rgba(74, 69, 67, 0.1);
 	}
 </style>
