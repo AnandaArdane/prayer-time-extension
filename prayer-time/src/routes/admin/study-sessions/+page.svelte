@@ -205,7 +205,7 @@
 				Kajian yang akan datang
 			</h1>
 			<p class="m-0 text-[14px] text-[#6b655e]">
-				Kajian mulai hari ini tampil di baris "Jadwal Kajian Terdekat" layar utama.
+				Dua kajian terdekat tampil di panel kanan layar utama, kajian berikutnya di baris "Kajian lainnya".
 			</p>
 		</div>
 		<button

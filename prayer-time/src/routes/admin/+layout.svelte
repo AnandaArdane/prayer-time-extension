@@ -33,7 +33,8 @@
 	const navItems = $derived([
 		{ href: '/admin/contents', label: 'Konten slide', count: adminStats.contents },
 		{ href: '/admin/timeline', label: 'Jadwal tayang', count: null },
-		{ href: '/admin/study-sessions', label: 'Jadwal kajian', count: adminStats.upcomingSessions }
+		{ href: '/admin/study-sessions', label: 'Jadwal kajian', count: adminStats.upcomingSessions },
+		{ href: '/admin/settings', label: 'Pengaturan', count: null }
 	]);
 
 	const isActive = (href: string) => page.url.pathname.startsWith(href);

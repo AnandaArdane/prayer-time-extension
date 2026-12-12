@@ -76,3 +76,14 @@ model study_session_holiday {
 
   @@unique([study_session_id, date, time])
 }
+
+/// Pengaturan layar (M5): satu baris (id = 1).
+model display_setting {
+  id                 Int @id @default(1)
+  iqamah_subuh       Int @default(15) @db.SmallInt
+  iqamah_dzuhur      Int @default(10) @db.SmallInt
+  iqamah_ashar       Int @default(10) @db.SmallInt
+  iqamah_maghrib     Int @default(5) @db.SmallInt
+  iqamah_isya        Int @default(10) @db.SmallInt
+  pre_prayer_minutes Int @default(10) @db.SmallInt
+}

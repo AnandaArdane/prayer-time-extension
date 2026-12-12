@@ -34,7 +34,7 @@
 <div class="relative">
 	{#if isOpen}
 		<div
-			class="absolute bottom-16 right-0 bg-white rounded-2xl shadow-2xl border border-gray-100 p-6 mb-4 w-72 animate-in fade-in slide-in-from-bottom-4 duration-300 z-50"
+			class="absolute top-12 left-0 bg-white rounded-2xl shadow-2xl border border-gray-100 p-6 mt-2 w-72 animate-in fade-in slide-in-from-bottom-4 duration-300 z-50"
 		>
 			<div class="flex justify-between items-center mb-4">
 				<h3 class="text-sm font-black text-theme-primary-700 uppercase tracking-widest">
