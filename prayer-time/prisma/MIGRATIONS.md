@@ -20,6 +20,19 @@ DATABASE_URL=... npm run migrate:status     # cek status
 
 Backup database dulu sebelum menjalankan di produksi.
 
+## Migrasi otomatis saat deploy (Vercel)
+
+Setiap deploy **Production** di Vercel menjalankan `prisma migrate deploy` lewat
+`scripts/migrate-on-build.js` (bagian dari `npm run build`), sebelum `vite build`.
+
+- Preview deploy dan build lokal **tidak** menjalankan migrasi.
+- Koneksi harus langsung (bukan `-pooler`). Skrip memakai env `DIRECT_URL` bila ada;
+  bila tidak, ia membuang `-pooler` dari `DATABASE_URL` secara otomatis.
+- Bila migrasi gagal, build gagal dan deploy lama tetap aktif.
+- Lewati sementara dengan env `SKIP_MIGRATE=1`.
+- Migrasi dijalankan sebelum kode baru aktif, jadi migrasi harus aditif (hanya menambah
+  kolom/tabel) agar kode lama tetap jalan selama build.
+
 ## DB baru (lokal)
 
 `npm run migrate:deploy` langsung membuat semua tabel dari nol.
