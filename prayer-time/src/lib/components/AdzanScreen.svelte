@@ -117,11 +117,11 @@
 </svelte:head>
 
 <div
-	class="adzan-wrapper fixed inset-0 z-[100] flex flex-col overflow-hidden w-full h-full {c.root}"
+	class="adzan-wrapper fixed inset-0 z-[100] flex flex-col overflow-y-auto md:overflow-hidden w-full h-full {c.root}"
 	data-theme={night ? 'night' : 'day'}
 >
-	<div class="flex-1 min-h-0 grid grid-cols-[32.5rem_1fr]">
-		<aside class="{c.aside} p-12 flex flex-col justify-between">
+	<div class="md:flex-1 md:min-h-0 grid grid-cols-1 md:grid-cols-[32.5rem_1fr]">
+		<aside class="{c.aside} p-6 md:p-12 gap-6 flex flex-col justify-between rounded-b-[1.75rem] md:rounded-none">
 			<div class="flex items-center gap-2.5 {c.asideMuted}">
 				<svg
 					aria-hidden="true"
@@ -144,7 +144,7 @@
 				<span class="text-[1.125rem] font-extrabold tracking-[0.08em] {c.asideRose}"
 					>WAKTU SHOLAT TIBA</span
 				>
-				<span class="text-[8rem] font-extrabold tracking-[-0.05em] leading-[0.95]"
+				<span class="text-[4.5rem] md:text-[8rem] font-extrabold tracking-[-0.05em] leading-[0.95]"
 					>{prayerName}</span
 				>
 				<span class="text-[2.25rem] font-extrabold tabular-nums {c.asideMuted}">{prayerTime}</span>
@@ -155,12 +155,12 @@
 			</div>
 		</aside>
 
-		<main class="{c.main} px-14 py-12 flex flex-col gap-7 min-h-0">
-			<ol class="flex gap-3 list-none m-0 p-0" aria-label="Tahapan menuju iqamah">
+		<main class="{c.main} px-4 py-6 md:px-14 md:py-12 flex flex-col gap-4 md:gap-7 md:min-h-0">
+			<ol class="flex gap-2 md:gap-3 list-none m-0 p-0" aria-label="Tahapan menuju iqamah">
 				{#each steps as step, i (step.no)}
 					{@const st = stateOf(i)}
 					<li
-						class="flex-1 flex items-center gap-3 px-4 py-3.5 rounded-[1.125rem] border-[1.5px] {st ===
+						class="flex-1 min-w-0 flex flex-col items-start md:flex-row md:items-center gap-1.5 md:gap-3 px-3 md:px-4 py-3 md:py-3.5 rounded-[1.125rem] border-[1.5px] {st ===
 						'done'
 							? c.done
 							: st === 'active'
@@ -185,16 +185,16 @@
 			</ol>
 
 			<div
-				class="flex-1 min-h-0 rounded-[2.25rem] flex flex-col items-center justify-center gap-2 {c.card}"
+				class="md:flex-1 md:min-h-0 rounded-[1.75rem] md:rounded-[2.25rem] max-md:px-4 max-md:py-8 flex flex-col items-center justify-center gap-2 text-center {c.card}"
 			>
 				{#if stage === 'iqamah'}
 					<span class="text-[1.5rem] font-extrabold {c.cardMuted}">Iqamah sekarang</span>
-					<span class="{night ? 'text-[6rem]' : 'text-[8rem]'} font-extrabold tracking-[-0.04em] leading-none">Iqamah</span>
+					<span class="{night ? 'text-[3.5rem] md:text-[6rem]' : 'text-[4.5rem] md:text-[8rem]'} font-extrabold tracking-[-0.04em] leading-none">Iqamah</span>
 					<span class="text-[1.5rem] font-extrabold">Luruskan dan rapatkan shaf</span>
 				{:else}
 					<span class="text-[1.5rem] font-extrabold {c.cardMuted}">Iqamah dalam</span>
 					<span
-						class="{night ? 'text-[8.5rem]' : 'text-[12.5rem]'} font-extrabold tracking-[-0.05em] leading-none tabular-nums"
+						class="{night ? 'text-[5.5rem] md:text-[8.5rem]' : 'text-[6rem] md:text-[12.5rem]'} font-extrabold tracking-[-0.05em] leading-none tabular-nums"
 						aria-live="off">{formatCountdown(secondsToIqamah)}</span
 					>
 					<div
@@ -214,16 +214,16 @@
 
 			{#if night}
 				<div
-					class="rounded-[2rem] px-9 py-7 flex flex-col gap-3 bg-night-card border border-night-line"
+					class="rounded-[1.5rem] md:rounded-[2rem] px-5 py-5 md:px-9 md:py-7 flex flex-col gap-3 bg-night-card border border-night-line"
 				>
-					<p class="m-0 text-[1.625rem] leading-[1.4] font-bold text-screen-card">
+					<p class="m-0 text-[1.125rem] md:text-[1.625rem] leading-[1.4] font-bold text-screen-card">
 						"Sesungguhnya sholat itu mencegah dari perbuatan keji dan mungkar."
 					</p>
 					<span class="text-[1rem] font-bold text-screen-panel">QS. Al-'Ankabut: 45</span>
 				</div>
 			{/if}
 
-			<div class="grid grid-cols-2 gap-3">
+			<div class="grid grid-cols-1 md:grid-cols-2 gap-3">
 				<div class="flex items-center gap-3 px-5 py-4 rounded-[1.125rem] {c.chip}">
 					<svg
 						aria-hidden="true"
@@ -256,19 +256,19 @@
 	</div>
 
 	{#if night}
-		<div class="flex gap-3.5 px-12 pb-8 pt-2">
+		<div class="flex gap-1.5 md:gap-3.5 px-4 md:px-12 pb-6 md:pb-8 pt-2">
 			{#each prayerTimes as p (p.name)}
 				{@const current = p.name === prayerName}
 				<div
-					class="flex-1 flex flex-col items-center gap-1 py-4 rounded-[1.375rem] border-[1.5px] {current
+					class="flex-1 flex flex-col items-center gap-1 py-4 rounded-xl md:rounded-[1.375rem] border-[1.5px] {current
 						? c.prayerActive
 						: `bg-transparent ${c.prayer}`}"
 					aria-current={current ? 'true' : undefined}
 				>
-					<span class="text-[1.125rem] {current ? 'font-extrabold' : 'font-semibold'}"
+					<span class="text-[0.6875rem] md:text-[1.125rem] {current ? 'font-extrabold' : 'font-semibold'}"
 						>{p.name}</span
 					>
-					<span class="text-[1.875rem] font-extrabold tabular-nums">{p.time}</span>
+					<span class="text-[0.875rem] md:text-[1.875rem] font-extrabold tabular-nums">{p.time}</span>
 				</div>
 			{/each}
 		</div>
