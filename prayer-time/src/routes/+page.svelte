@@ -180,7 +180,13 @@
 
 	onMount(() => {
 		// Skala layar: 1rem = 16px di tinggi 900px, supaya sama di 1920×1080 dan 1366×768.
-		document.documentElement.style.fontSize = 'clamp(10px, 1.7778vh, 24px)';
+		// Di layar sempit (HP) tata letak satu kolom memakai ukuran huruf normal 16px.
+		const wide = window.matchMedia('(min-width: 768px)');
+		const applyScale = () => {
+			document.documentElement.style.fontSize = wide.matches ? 'clamp(10px, 1.7778vh, 24px)' : '';
+		};
+		applyScale();
+		wide.addEventListener('change', applyScale);
 
 		// Fetch Location
 		fetchUserLocation();
@@ -188,6 +194,7 @@
 		const slideTimer = setInterval(refreshSlides, SLIDE_REFRESH_MS);
 		return () => {
 			clearInterval(slideTimer);
+			wide.removeEventListener('change', applyScale);
 			document.documentElement.style.fontSize = '';
 		};
 	});
@@ -220,16 +227,16 @@
 	/>
 {:else}
 	<div
-		class="h-screen overflow-hidden grid grid-cols-[1fr_25rem] bg-screen-frame font-['Plus_Jakarta_Sans',system-ui,sans-serif]"
-		style="grid-template-rows: minmax(0, 1fr) auto"
+		class="min-h-screen flex flex-col bg-screen-panel md:h-screen md:overflow-hidden md:grid md:grid-cols-[1fr_25rem] md:grid-rows-[minmax(0,1fr)_auto] md:bg-screen-frame font-['Plus_Jakarta_Sans',system-ui,sans-serif]"
 	>
-		<div class="min-w-0 min-h-0">
+		<div class="min-w-0 min-h-0 max-md:order-2 max-md:h-[calc(75vw+4rem)]">
 			<Content {slides} />
 		</div>
 		<aside
 			aria-label="Waktu dan jadwal sholat"
-			class="min-h-0 overflow-hidden bg-screen-panel text-screen-ink px-[1.625rem] pt-[1.625rem] pb-[1.375rem] flex flex-col justify-between gap-[0.875rem] border-l border-screen-ticker"
+			class="max-md:contents min-h-0 overflow-hidden bg-screen-panel text-screen-ink px-[1.625rem] pt-[1.625rem] pb-[1.375rem] flex flex-col justify-between gap-[0.875rem] border-l border-screen-ticker"
 		>
+			<div class="max-md:order-1 max-md:bg-screen-panel max-md:px-5 max-md:pt-6 max-md:pb-4">
 			<PrayerTimeComponent
 				prayerTimes={data.prayerData.prayerTimes}
 				{currentTime}
@@ -238,10 +245,13 @@
 				{dateString}
 				hijriDate={data.prayerData.hijriDate || 'Memuat Tanggal...'}
 			/>
+			</div>
+			<div class="max-md:order-3 max-md:bg-screen-panel max-md:px-5 max-md:pt-5 max-md:pb-5">
 			<StudySession events={nearest} {currentTime} />
+			</div>
 		</aside>
 		{#if others.length > 0}
-			<div class="col-span-2">
+			<div class="md:col-span-2 max-md:order-4">
 				<KajianTicker events={others} {currentTime} />
 			</div>
 		{/if}
